@@ -2,7 +2,7 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { ZodError } from "zod";
 import { getServerEnv } from "@/lib/env";
-import { NotImplementedError, UnauthorizedError } from "@/lib/errors";
+import { AiUnavailableError, NotImplementedError, UnauthorizedError } from "@/lib/errors";
 
 /** Chuyển lỗi thành phản hồi JSON có mã HTTP phù hợp; lỗi lạ được log và giấu chi tiết. */
 export function errorResponse(error: unknown): Response {
@@ -14,6 +14,10 @@ export function errorResponse(error: unknown): Response {
   }
   if (error instanceof NotImplementedError) {
     return Response.json({ error: error.message }, { status: 501 });
+  }
+  if (error instanceof AiUnavailableError) {
+    console.error(error.cause);
+    return Response.json({ error: error.message }, { status: 503 });
   }
   console.error(error);
   return Response.json({ error: "Lỗi máy chủ" }, { status: 500 });

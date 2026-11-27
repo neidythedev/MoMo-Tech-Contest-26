@@ -6,6 +6,16 @@ export class NotImplementedError extends Error {
   }
 }
 
+/** Gemini quá tải hoặc hết lượt sau khi đã thử lại; API trả 503 kèm lời nhắn dễ hiểu. */
+export class AiUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super("Trợ lý AI đang quá tải. Vui lòng thử lại sau ít phút hoặc nhập thông số bằng tay.", {
+      cause,
+    });
+    this.name = "AiUnavailableError";
+  }
+}
+
 export class UnauthorizedError extends Error {
   constructor() {
     super("Không có quyền");

@@ -6,6 +6,7 @@ const optionalString = z.string().trim().min(1).optional();
 const ServerEnvSchema = z.object({
   GEMINI_API_KEY: optionalString,
   GEMINI_MODEL: optionalString,
+  GEMINI_FALLBACK_MODEL: optionalString,
   SUPABASE_URL: z.url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   ADMIN_TOKEN: optionalString,

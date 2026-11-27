@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { calculateOrder, OrderCalculationInputSchema } from "@/lib/calc/order";
-import { getGemini, getGeminiModel } from "@/lib/ai/gemini";
+import { generateContent } from "@/lib/ai/gemini";
 import { findUnverifiedNumbers } from "@/lib/agents/verifier";
 import { errorResponse } from "@/lib/http";
 import { getServerEnv } from "@/lib/env";
@@ -76,8 +76,7 @@ export async function POST(request: Request): Promise<Response> {
         );
       }
 
-      const response = await getGemini().models.generateContent({
-        model: getGeminiModel(),
+      const response = await generateContent({
         contents: [
           "Đọc tin nhắn của người bán hàng online tại Việt Nam và trích thông số đơn hàng.",
           "Không tự đoán. Không có dữ liệu thì trả null. Quy đổi 150k thành 150000 đồng, 1,5 triệu thành 1500000 đồng.",
@@ -122,8 +121,7 @@ export async function POST(request: Request): Promise<Response> {
     ].join("\n");
 
     try {
-      const response = await getGemini().models.generateContent({
-        model: getGeminiModel(),
+      const response = await generateContent({
         contents: prompt,
         config: { temperature: 0.3 },
       });
