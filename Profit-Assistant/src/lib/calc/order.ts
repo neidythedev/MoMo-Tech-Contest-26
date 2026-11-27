@@ -136,7 +136,7 @@ export function calculateOrder(rawInput: OrderCalculationInput): OrderCalculatio
       amount: config.hasTax ? roundMoney(revenue * input.taxRate) : 0,
     },
     { label: "Giá vốn", amount: cost },
-  ].filter((line) => line.amount > 0);
+  ];
 
   const totalDeductions = deductions.reduce((total, line) => total + line.amount, 0);
   const totalProfit = revenue - totalDeductions;

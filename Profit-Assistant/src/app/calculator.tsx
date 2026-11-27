@@ -837,7 +837,7 @@ export default function Calculator({ feeCatalog }: Props) {
                   <details className="breakdown" open>
                     <summary><span>Chi tiết khoản trừ</span><b>{currency(result.totalDeductions)}</b><i>⌄</i></summary>
                     <div className="breakdown-list">
-                      {result.deductions.map((deduction) => <details className="deduction-explain" key={deduction.label}><summary><span>{deduction.label}</span><b>− {currency(deduction.amount)}</b><i>ⓘ</i></summary><p>{deductionFormula(deduction.label, params, result)}</p></details>)}
+                      {result.deductions.map((deduction) => <details className="deduction-explain" key={deduction.label}><summary><span>{deduction.label}</span><b>{deduction.amount > 0 ? `− ${currency(deduction.amount)}` : currency(0)}</b><i>ⓘ</i></summary><p>{deductionFormula(deduction.label, params, result)}</p></details>)}
                       <div className="breakdown-total"><span>Doanh thu sau khuyến mãi</span><b>{currency(result.revenue)}</b></div>
                     </div>
                   </details>
@@ -878,14 +878,14 @@ function deductionFormula(label: string, params: OrderCalculationInput, result: 
   const revenue = currency(result.revenue);
   const quantity = params.quantity;
   switch (label) {
-    case "Phí sàn theo ngành": return `${revenue} doanh thu × ${formatPercent(params.platformFeeRate)} phí ngành hàng (đang chọn) = khoản phí này.`;
-    case "Phí thanh toán": return `(${revenue} doanh thu + ${currency(params.customerShipping)} ship khách trả) × ${formatPercent(params.transactionRate)} = khoản phí này.`;
-    case "Phí cố định theo đơn": return `Mức phí cố định bạn nhập: ${currency(params.orderFee)} / đơn.`;
-    case "Voucher Xtra": return `Min(${currency(result.salePricePerUnit)} × ${params.platform === "tiktok" ? "5%" : "5,5%"}, 50.000đ) × ${quantity} sản phẩm.`;
-    case "PiShip": return "2.700đ phí PiShip mỗi đơn khi bật tùy chọn.";
+    case "Phí sàn theo ngành": return params.platform === "facebook" ? "Không áp dụng phí sàn trên Facebook trong công cụ này." : `${revenue} doanh thu × ${formatPercent(params.platformFeeRate)} phí ngành hàng đang chọn.`;
+    case "Phí thanh toán": return params.platform === "facebook" ? "Không áp dụng phí thanh toán sàn trên Facebook trong công cụ này." : `(${revenue} doanh thu + ${currency(params.customerShipping)} ship khách trả) × ${formatPercent(params.transactionRate)}.`;
+    case "Phí cố định theo đơn": return params.platform === "facebook" ? "Không áp dụng phí xử lý đơn của sàn trên Facebook trong công cụ này." : `${currency(params.orderFee)} phí cố định / đơn.`;
+    case "Voucher Xtra": return params.platform === "facebook" || !params.voucherXtra ? "Chưa bật Voucher Xtra nên khoản phí hiện tại là 0đ." : `Min(${currency(result.salePricePerUnit)} × ${params.platform === "tiktok" ? "5%" : "5,5%"}, 50.000đ) × ${quantity} sản phẩm.`;
+    case "PiShip": return params.platform !== "shopee" || !params.piShip ? "Chưa bật PiShip (chỉ áp dụng Shopee) nên khoản phí hiện tại là 0đ." : "2.700đ phí PiShip mỗi đơn.";
     case "Quảng cáo": return `${revenue} doanh thu × ${formatPercent(params.adRate)} + ${currency(params.adPerOrder)} quảng cáo cố định / đơn.`;
     case "Ship shop chịu và COD": return `${currency(params.shopShipping)} shop chịu + ${currency(params.codFee)} phí COD.`;
-    case "Thuế sàn khấu trừ": return `${revenue} doanh thu × ${formatPercent(params.taxRate)} thuế suất đã nhập.`;
+    case "Thuế sàn khấu trừ": return params.platform === "facebook" ? "Công cụ hiện không tự tính thuế cho đơn Facebook; hãy tự kiểm tra nghĩa vụ thuế của shop." : `${revenue} doanh thu × ${formatPercent(params.taxRate)} thuế suất đã nhập.`;
     case "Giá vốn": return `${currency(params.unitCost)} giá vốn / sản phẩm × ${quantity} sản phẩm.`;
     default: return "Khoản trừ này lấy từ các thông số đơn hàng hiện tại.";
   }
