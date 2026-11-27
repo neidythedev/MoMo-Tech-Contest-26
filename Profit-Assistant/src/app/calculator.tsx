@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
 import type feeCatalogData from "@/lib/fees/fee-catalog.json";
 import {
   calculateOrder,
@@ -71,6 +73,10 @@ function getRateFromCatalog(rows: FeeCatalogRow[], platform: Platform, category:
 
 function formatPercent(rate: number) {
   return `${(rate * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
+}
+
+function feeRowLabel(row: FeeCatalogRow) {
+  return [row.level1, row.level2, row.level3].filter(Boolean).join(" › ");
 }
 
 function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
@@ -152,6 +158,8 @@ export default function Calculator({ feeCatalog }: Props) {
   });
   const [productName, setProductName] = useState("Áo khoác nữ");
   const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
+  /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
+  const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
   const [feeSearch, setFeeSearch] = useState("");
   const [ask, setAsk] = useState("");
   const [draftOverride, setDraftOverride] = useState<string | null>(null);
@@ -269,12 +277,14 @@ export default function Calculator({ feeCatalog }: Props) {
       piShip: false,
     });
     setSelectedFeeId("");
+    setFeeChoices([]);
   }
 
   function changeCategory(category: Category) {
     const defaultFee = getDefaultFee(params.platform, category);
     updateParams({ category, platformFeeRate: defaultFee.rate, transactionRate: defaultFee.transactionRate });
     setSelectedFeeId("");
+    setFeeChoices([]);
     setFeeSearch("");
   }
 
@@ -306,6 +316,7 @@ export default function Calculator({ feeCatalog }: Props) {
     setParams(base);
     setProductName(kind === "facebook" ? "áo khoác" : kind === "tiktok" ? "son môi" : "áo khoác nữ");
     setSelectedFeeId(exampleFee?.id ?? "");
+    setFeeChoices([]);
     setAsk(
         kind === "facebook"
         ? "Khách trả 220k cho áo khoác mình đang chào 260k. Giá vốn 150k, COD 5k, quảng cáo 10k/đơn."
@@ -339,6 +350,44 @@ export default function Calculator({ feeCatalog }: Props) {
     } finally {
       setIsWorking(false);
     }
+  }
+
+  function selectFeeRow(row: FeeCatalogRow) {
+    setSelectedFeeId(row.id);
+    setFeeChoices([]);
+    updateParams({ platformFeeRate: row.rate });
+  }
+
+  /**
+   * Tìm đúng dòng phí theo tên sản phẩm (agent /api/fees/match).
+   * Trả về câu ghi chú cho dòng trạng thái; lỗi thì giữ mức phổ biến của ngành.
+   */
+  async function matchFeeForProduct(platform: Platform, category: Category, name: string) {
+    if (platform === "facebook" || category === "khac" || !name.trim()) return "";
+    try {
+      const response = await fetch("/api/fees/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ platform, category, query: name }),
+      });
+      if (!response.ok) return "";
+      const match = (await response.json()) as FeeMatchResult;
+      if (match.status === "matched") {
+        const row = feeCatalog.find((item) => item.id === match.row.id);
+        if (row) {
+          selectFeeRow(row);
+          return ` Phí sàn theo đúng nhóm ${feeRowLabel(row)} (${formatPercent(row.rate)}).`;
+        }
+      }
+      if (match.status === "ambiguous") {
+        const ids = new Set(match.candidates.map((candidate) => candidate.id));
+        setFeeChoices(feeCatalog.filter((row) => ids.has(row.id)));
+        return " Sản phẩm khớp nhiều nhóm phí, hãy chọn đúng nhóm ở mục Ngành hàng.";
+      }
+    } catch {
+      // Không tìm được nhóm phí: giữ mức phổ biến của ngành.
+    }
+    return "";
   }
 
   async function extractFromMessage() {
@@ -393,7 +442,10 @@ export default function Calculator({ feeCatalog }: Props) {
       });
       setProductName(fields.productName || "sản phẩm");
       setSelectedFeeId("");
-      setStatusText("Đã điền thông tin AI tìm được. Hãy rà lại các ô, nhất là giá vốn và phí.");
+      setFeeChoices([]);
+      setStatusText("Đang tìm đúng nhóm phí cho sản phẩm...");
+      const feeNote = await matchFeeForProduct(nextPlatform, nextCategory, fields.productName ?? "");
+      setStatusText(`Đã điền thông tin AI tìm được.${feeNote} Hãy rà lại các ô, nhất là giá vốn và phí.`);
       setStatusTone("success");
     } catch (error) {
       setStatusText(error instanceof Error ? error.message : "AI gặp lỗi. Bạn có thể điền tay.");
@@ -475,6 +527,7 @@ export default function Calculator({ feeCatalog }: Props) {
           <span className="brand-name">tính lãi <b>thật</b></span>
         </a>
         <div className="topbar-right">
+          <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
           <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
             <span className="status-dot" />
             {storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}
@@ -588,6 +641,7 @@ export default function Calculator({ feeCatalog }: Props) {
                         onChange={(event) => {
                           const row = matchingFees.find((item) => item.id === event.target.value);
                           setSelectedFeeId(event.target.value);
+                          setFeeChoices([]);
                           updateParams({
                             platformFeeRate: row?.rate ?? getDefaultFee(params.platform, params.category).rate,
                           });
@@ -602,6 +656,18 @@ export default function Calculator({ feeCatalog }: Props) {
                         ))}
                       </select>
                       <p className="field-hint">{selectedFee ? `Mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}` : `${matchingFees.length} dòng phí trong bảng dữ liệu nguồn.`} {matchingFees.length > visibleFees.length && feeSearch && "Hiển thị tối đa 150 kết quả; nhập thêm để lọc."}</p>
+                      {feeChoices.length > 0 && (
+                        <div role="group" aria-label="Chọn nhóm sản phẩm">
+                          <p className="field-hint">Sản phẩm thuộc nhóm nào? Mỗi nhóm có mức phí khác nhau:</p>
+                          <div className="category-chips">
+                            {feeChoices.map((row) => (
+                              <button key={row.id} type="button" className="category-chip" onClick={() => selectFeeRow(row)}>
+                                {feeRowLabel(row)} · {formatPercent(row.rate)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
