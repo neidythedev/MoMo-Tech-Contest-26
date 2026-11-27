@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { getGemini, getGeminiModel } from "@/lib/ai/gemini";
+import { generateContent } from "@/lib/ai/gemini";
 import { catalogRowLabel } from "@/lib/fees/catalog";
 import type { RowPicker } from "./fee-matcher";
 
@@ -16,8 +16,7 @@ const SYSTEM_INSTRUCTION =
 /** Gemini picks one catalog row id for the product description. It never returns a rate. */
 export const pickRowWithGemini: RowPicker = async ({ query, candidates }) => {
   const list = candidates.map((row) => `${row.id}: ${catalogRowLabel(row)}`).join("\n");
-  const response = await getGemini().models.generateContent({
-    model: getGeminiModel(),
+  const response = await generateContent({
     contents: `Sản phẩm người bán mô tả: "${query}"\n\nDanh sách ngành hàng:\n${list}`,
     config: {
       systemInstruction: SYSTEM_INSTRUCTION,
