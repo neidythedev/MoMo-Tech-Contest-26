@@ -25,6 +25,7 @@ type FeeIndustryRow = {
 };
 
 type Props = { feeCatalog: FeeCatalogRow[] };
+type ChatMessage = { role: "assistant" | "user"; content: string };
 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
 type OrderField = "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity";
@@ -203,6 +204,9 @@ export default function Calculator({ feeCatalog }: Props) {
   const isMissing = (field: OrderField) => missingFields.includes(field);
   const [feeSearch, setFeeSearch] = useState("");
   const [ask, setAsk] = useState("");
+  const [conversation, setConversation] = useState<ChatMessage[]>([
+    { role: "assistant", content: "Chào bạn! Kể mình nghe về đơn hàng hoặc dán tin nhắn khách. Mình sẽ hỏi thêm nếu còn thiếu dữ liệu, rồi giải thích cách tính lãi." },
+  ]);
   const [draftOverride, setDraftOverride] = useState<string | null>(null);
   const [statusText, setStatusText] = useState("");
   const [statusTone, setStatusTone] = useState<"neutral" | "success" | "error">("neutral");
@@ -411,8 +415,8 @@ export default function Calculator({ feeCatalog }: Props) {
     platform: Platform,
     category: Category | undefined,
     name: string,
-  ): Promise<{ note: string; foundCategory: Category | null }> {
-    const none = { note: "", foundCategory: null };
+  ): Promise<{ note: string; foundCategory: Category | null; foundRate: number | null }> {
+    const none = { note: "", foundCategory: null, foundRate: null };
     if (platform === "facebook" || !name.trim()) return none;
     try {
       const response = await fetch("/api/fees/match", {
@@ -429,6 +433,7 @@ export default function Calculator({ feeCatalog }: Props) {
           return {
             note: ` Phí sàn theo đúng nhóm ${feeRowLabel(row)} (${formatPercent(row.rate)}).`,
             foundCategory: row.category as Category,
+            foundRate: row.rate,
           };
         }
       }
@@ -442,6 +447,7 @@ export default function Calculator({ feeCatalog }: Props) {
         return {
           note: " Sản phẩm khớp nhiều nhóm phí, hãy chọn đúng nhóm ở mục Ngành hàng.",
           foundCategory: sharedCategory,
+          foundRate: null,
         };
       }
     } catch {
@@ -450,43 +456,45 @@ export default function Calculator({ feeCatalog }: Props) {
     return none;
   }
 
-  async function extractFromMessage() {
-    if (!ask.trim()) {
-      setStatusText("Hãy nhập câu hỏi hoặc dán tin nhắn khách trước nhé.");
-      setStatusTone("error");
-      return;
-    }
+  async function sendChatMessage() {
+    const message = ask.trim();
+    if (!message || isWorking) return;
+    const history = [...conversation, { role: "user" as const, content: message }];
+    setConversation(history);
+    setAsk("");
+    setStatusTone("neutral");
+
     if (!aiAvailable) {
-      setStatusText("Chưa có GEMINI_API_KEY. Bạn vẫn dùng được toàn bộ phần tính tay bên dưới.");
+      setConversation([...history, {
+        role: "assistant",
+        content: "Mình chưa thể đọc và hiểu câu chat vì ứng dụng chưa kết nối Gemini. Bạn vẫn có thể nhập thông số ở mục “Thông tin đơn hàng” để xem công thức tính lãi; khi Gemini được bật, mình sẽ tiếp tục hội thoại nhiều lượt tại đây.",
+      }]);
+      setStatusText("Trợ lý hội thoại cần Gemini; công thức tính vẫn hoạt động bình thường.");
       setStatusTone("neutral");
       return;
     }
+
     setIsWorking(true);
-    setStatusText("AI đang đọc tin nhắn...");
-    setStatusTone("neutral");
+    setStatusText("Đang đọc hội thoại và cập nhật thông tin đơn...");
     try {
+      const userTurns = history.filter((turn) => turn.role === "user").map((turn, index) => `Lượt ${index + 1}: ${turn.content}`);
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extract", message: ask }),
+        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Hãy tổng hợp thông tin đơn hàng từ tất cả lượt. Nếu các lượt mâu thuẫn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán đã nói, không lấy câu trả lời của trợ lý làm dữ liệu.\n\n${userTurns.join("\n")}` }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Không phân tích được tin nhắn.");
+      if (!response.ok) throw new Error(data.error ?? "Không đọc được tin nhắn.");
       const fields = data.fields as {
-        platform?: Platform | null;
-        category?: Category | null;
-        unitPrice?: number | null;
-        customerOffer?: number | null;
-        unitCost?: number | null;
-        quantity?: number | null;
-        shopDiscount?: number | null;
-        targetMargin?: number | null;
-        productName?: string | null;
+        platform?: Platform | null; category?: Category | null; unitPrice?: number | null;
+        customerOffer?: number | null; unitCost?: number | null; quantity?: number | null;
+        shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
       };
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
       const defaultFee = getDefaultFee(nextPlatform, nextCategory);
-      updateParams({
+      const nextParams: OrderCalculationInput = {
+        ...params,
         platform: nextPlatform,
         category: nextCategory,
         platformFeeRate: defaultFee.rate,
@@ -499,35 +507,76 @@ export default function Calculator({ feeCatalog }: Props) {
         transactionRate: defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
-      });
-      setProductName(fields.productName || "sản phẩm");
+      };
+      updateParams(nextParams);
+      const nextProductName = fields.productName || productName || "sản phẩm";
+      setProductName(nextProductName);
       setSelectedFeeId("");
       setFeeChoices([]);
-      setMissingFields(findMissingFields(fields, nextPlatform));
-      setStatusText("Đang tìm đúng nhóm phí cho sản phẩm...");
-      // AI không đọc ra ngành (hoặc chỉ ra "ngành khác"): để agent tự tìm ngành từ tên sản phẩm.
+      setStatusText("Đang đối chiếu nhóm phí sản phẩm...");
+
       const knownCategory = fields.category && fields.category !== "khac" ? fields.category : undefined;
-      const { note: feeNote, foundCategory } = await matchFeeForProduct(
-        nextPlatform,
-        knownCategory,
-        fields.productName ?? "",
+      const { note: feeNote, foundCategory, foundRate } = await matchFeeForProduct(
+        nextPlatform, knownCategory, fields.productName ?? "",
       );
+      if (foundRate !== null) nextParams.platformFeeRate = foundRate;
+      if (foundCategory) nextParams.category = foundCategory;
       const missing = findMissingFields(fields, nextPlatform)
         .filter((field) => !(field === "category" && foundCategory))
         .map((field) => orderFieldLabels[field]);
-      // Shopee ngoài 3 ngành: bảng phí không có mức phí, người bán phải tự nhập (đặc tả của Trân).
-      const finalCategory = foundCategory ?? nextCategory;
-      if (nextPlatform === "shopee" && finalCategory === "khac") missing.push("tỉ lệ phí sàn");
+      if (feeNote.includes("khớp nhiều nhóm phí")) missing.push("nhóm phí sản phẩm");
+      if (nextPlatform === "shopee" && (foundCategory ?? nextCategory) === "khac") missing.push("tỉ lệ phí sàn");
+
       if (missing.length > 0) {
-        const boxes = missing.length === 1 ? "ô đó" : "các ô đó";
-        setStatusText(`Tin nhắn chưa có ${missing.join(", ")}. Mình đã tô đỏ ${boxes}, bạn nhập giúp để tính cho đúng.${feeNote}`);
-        setStatusTone("error");
+        setMissingFields(findMissingFields(fields, nextPlatform));
+        const missingList = missing.join(", ");
+        setConversation([...history, {
+          role: "assistant",
+          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${feeNote} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
+        }]);
+        setStatusText(`Còn thiếu ${missingList}.`);
+        setStatusTone("neutral");
       } else {
-        setStatusText(`Đã điền thông tin AI tìm được.${feeNote} Hãy rà lại các ô, nhất là giá vốn và phí.`);
-        setStatusTone("success");
+        setMissingFields([]);
+        if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
+        try {
+          const calculated = calculateOrder(nextParams);
+          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${feeNote}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
+          try {
+            const replyResponse = await fetch("/api/quote", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "draft",
+                params: nextParams,
+                productName: nextProductName,
+                userQuestion: message,
+                conversationContext: userTurns.slice(0, -1).join("\n"),
+              }),
+            });
+            const replyData = await replyResponse.json();
+            if (replyResponse.ok && replyData.source === "gemini" && typeof replyData.message === "string") {
+              answer = `${replyData.message}${feeNote ? `\n\n${feeNote.trim()}` : ""}`;
+            }
+          } catch {
+            // Keep the formula-backed answer if natural-language generation is unavailable.
+          }
+          setConversation([...history, {
+            role: "assistant",
+            content: answer,
+          }]);
+          setStatusText("Đã tính từ công thức và cập nhật kết quả bên cạnh.");
+          setStatusTone("success");
+        } catch {
+          setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${feeNote}` }]);
+          setStatusText("Cần kiểm tra lại thông số.");
+          setStatusTone("error");
+        }
       }
     } catch (error) {
-      setStatusText(error instanceof Error ? error.message : "AI gặp lỗi. Bạn có thể điền tay.");
+      const reply = error instanceof Error ? error.message : "Mình gặp lỗi khi đọc tin nhắn. Bạn thử gửi lại nhé.";
+      setConversation([...history, { role: "assistant", content: reply }]);
+      setStatusText(reply);
       setStatusTone("error");
     } finally {
       setIsWorking(false);
@@ -656,26 +705,33 @@ export default function Calculator({ feeCatalog }: Props) {
             <section className="card assistant-card">
               <div className="section-heading">
                 <span className="section-number">02</span>
-                <div><h2>Kể cho trợ lý nghe</h2><p>Dán tin nhắn khách hoặc mô tả đơn hàng.</p></div>
+                <div><h2>Trò chuyện với trợ lý</h2><p>Bổ sung thông tin qua nhiều lượt; bạn có thể hỏi lại hoặc đổi giả định.</p></div>
                 <span className="heading-spark" aria-hidden="true">✳</span>
               </div>
-              <textarea
-                className="ask-input"
-                value={ask}
-                onChange={(event) => setAsk(event.target.value)}
-                placeholder="Ví dụ: Áo khoác nữ giá vốn 150k, mình định bán 300k trên Shopee..."
-                aria-label="Câu hỏi hoặc tin nhắn của khách"
-                maxLength={3000}
-              />
+              <div className="chat-thread" role="log" aria-live="polite" aria-label="Lịch sử trò chuyện">
+                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span><p>{turn.content}</p></div>)}
+                {isWorking && <div className="chat-typing" role="status"><span className="typing-dots">•••</span> Đang đọc thông tin và tính toán...</div>}
+              </div>
+              <div className="chat-compose">
+                <textarea
+                  className="ask-input"
+                  value={ask}
+                  onChange={(event) => setAsk(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendChatMessage(); } }}
+                  placeholder="Ví dụ: Giá vốn 150k, mình bán áo khoác 300k trên Shopee..."
+                  aria-label="Tin nhắn gửi trợ lý"
+                  maxLength={3000}
+                  rows={2}
+                />
+                <button className="button button-primary chat-send" type="button" onClick={sendChatMessage} disabled={isWorking || !ask.trim()}>{isWorking ? "Đang trả lời..." : "Gửi tin nhắn ↗"}</button>
+              </div>
+              <p className="chat-hint">Enter để gửi · Shift + Enter để xuống dòng · Thông tin các lượt trước được giữ làm ngữ cảnh.</p>
               <div className="example-list">
                 <button type="button" onClick={() => applyExample("shopee")}>Áo khoác trên Shopee <span>↗</span></button>
                 <button type="button" onClick={() => applyExample("tiktok")}>Son môi trên TikTok <span>↗</span></button>
                 <button type="button" onClick={() => applyExample("facebook")}>Khách trả giá <span>↗</span></button>
               </div>
               <div className="assistant-actions">
-                <button className="button button-primary" type="button" onClick={extractFromMessage} disabled={isWorking}>
-                  <span>✦</span>{aiAvailable ? "Để AI điền thông tin" : "Phân tích tin nhắn"}
-                </button>
                 <span className={`inline-status ${statusTone}`} role="status">{statusText || (aiAvailable ? "AI sẽ gợi ý, bạn luôn được quyền sửa." : "Chưa cần API key — hãy nhập thông số bên dưới.")}</span>
               </div>
               <div className="agent-steps" aria-label="Quy trình xử lý">

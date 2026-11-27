@@ -27,6 +27,8 @@ const QuoteActionSchema = z.discriminatedUnion("action", [
     action: z.literal("draft"),
     params: OrderCalculationInputSchema,
     productName: z.string().max(120).optional(),
+    userQuestion: z.string().max(2000).optional(),
+    conversationContext: z.string().max(6000).optional(),
   }),
 ]);
 
@@ -103,7 +105,11 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const prompt = [
-      "Viết một tin nhắn tư vấn ngắn bằng tiếng Việt cho chủ shop.",
+      action.userQuestion
+        ? "Trả lời câu hỏi mới nhất của người bán bằng tiếng Việt, tự nhiên như đang trò chuyện. Dùng ngữ cảnh hội thoại để hiểu câu hỏi tiếp nối; nếu câu hỏi vượt ngoài dữ liệu đơn hàng thì nói rõ giới hạn."
+        : "Viết một tin nhắn tư vấn ngắn bằng tiếng Việt cho chủ shop.",
+      action.conversationContext ? `Ngữ cảnh hội thoại trước đó:\n${action.conversationContext}` : "",
+      action.userQuestion ? `Câu hỏi mới nhất: ${action.userQuestion}` : "",
       "Chỉ được nhắc các con số đúng nguyên văn từ dữ liệu bên dưới; không tính thêm số và không bịa biểu phí.",
       "Không tư vấn thuế. Nói rõ đây là ước tính theo giả định đã nhập. Tối đa 3 câu.",
       `Sản phẩm: ${action.productName || "chưa rõ"}`,
@@ -112,9 +118,11 @@ export async function POST(request: Request): Promise<Response> {
       `Giá khách trả: ${action.params.customerOffer || "không có"} đồng`,
       `Giá vốn mỗi sản phẩm: ${action.params.unitCost} đồng`,
       `Số lượng: ${action.params.quantity}`,
+      `Thông số phí/chi phí: phí sàn ${action.params.platformFeeRate * 100}%, phí thanh toán ${action.params.transactionRate * 100}%, thuế ${action.params.taxRate * 100}%, quảng cáo ${action.params.adRate * 100}%, phí xử lý đơn ${action.params.orderFee} đồng, ship khách trả ${action.params.customerShipping} đồng, ship shop chịu ${action.params.shopShipping} đồng, COD ${action.params.codFee} đồng, quảng cáo cố định ${action.params.adPerOrder} đồng, giảm giá shop ${action.params.shopDiscount} đồng, Voucher Xtra ${action.params.voucherXtra ? "đang bật" : "đang tắt"}, PiShip ${action.params.piShip ? "đang bật" : "đang tắt"}.`,
       `Lãi ròng mỗi sản phẩm: ${Math.round(result.unitProfit)} đồng`,
       `Tổng lãi ròng đơn hàng: ${Math.round(result.totalProfit)} đồng`,
       `Biên lãi ròng: ${(result.margin * 100).toFixed(1)}%`,
+      `Chi tiết các khoản trừ đã tính: ${result.deductions.map((line) => `${line.label}: ${Math.round(line.amount)} đồng`).join("; ")}`,
       `Giá hòa vốn sau khuyến mãi mỗi sản phẩm: ${result.breakEvenPrice ?? "không xác định"} đồng`,
       `Giá niêm yết mục tiêu: ${result.targetPrice ?? "không xác định"} đồng`,
       `Biên lãi mục tiêu: ${(action.params.targetMargin * 100).toFixed(0)}%`,
@@ -132,11 +140,17 @@ export async function POST(request: Request): Promise<Response> {
           action.params.customerOffer,
           action.params.unitCost,
           action.params.shopDiscount,
+          action.params.orderFee,
+          action.params.customerShipping,
+          action.params.shopShipping,
+          action.params.codFee,
+          action.params.adPerOrder,
           action.params.quantity,
           result.salePricePerUnit,
           result.revenue,
           result.cost,
           result.totalDeductions,
+          ...result.deductions.map((line) => line.amount),
           Math.round(result.unitProfit),
           Math.round(result.totalProfit),
           result.breakEvenPrice ?? 0,

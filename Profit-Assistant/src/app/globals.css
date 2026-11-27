@@ -71,6 +71,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 .ask-input, .message-editor { display: block; width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 12px; background: #fcfefc; color: var(--ink); line-height: 1.55; }
 .ask-input { min-height: 98px; padding: 12px 14px; }
+.chat-thread { display: grid; gap: 10px; max-height: 300px; overflow-y: auto; margin: 0 0 12px; padding: 12px; border: 1px solid #e6eee8; border-radius: 13px; background: linear-gradient(180deg, #f8fbf8, #f3f8f4); }
+.chat-bubble { width: fit-content; max-width: min(92%, 520px); border: 1px solid #e3ebe5; border-radius: 13px 13px 13px 4px; padding: 9px 11px; background: #fff; box-shadow: 0 2px 5px rgb(24 65 49 / 3%); }
+.chat-bubble.user { justify-self: end; border-color: #d5e9dc; border-radius: 13px 13px 4px 13px; background: #eaf5ed; }
+.chat-bubble > span { display: block; margin-bottom: 3px; color: #6d8275; font-size: 9px; font-weight: 800; }
+.chat-bubble.user > span { color: #43805d; text-align: right; }
+.chat-bubble p { margin: 0; color: #334d3e; font-size: 11px; line-height: 1.6; white-space: pre-line; }
+.chat-typing { display: flex; align-items: center; gap: 8px; color: #74877b; font-size: 10px; }
+.typing-dots { color: #21805a; letter-spacing: 2px; animation: typing-pulse 1s infinite ease-in-out; }
+@keyframes typing-pulse { 50% { opacity: .35; } }
+.chat-compose { display: grid; gap: 8px; }
+.chat-compose .ask-input { min-height: 66px; resize: vertical; }
+.chat-send { justify-self: end; min-width: 142px; }
+.chat-hint { margin: 6px 0 0; color: #89988f; font-size: 9px; }
 .ask-input::placeholder, .text-control::placeholder { color: #a0afa7; }
 .example-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .example-list button { border: 1px dashed #c6d7cd; border-radius: 999px; padding: 5px 10px; background: #fff; color: #63796d; font-size: 10px; cursor: pointer; }
