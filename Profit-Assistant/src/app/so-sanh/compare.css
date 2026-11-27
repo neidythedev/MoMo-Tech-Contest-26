@@ -1,0 +1,109 @@
+/* Trang /so-sanh. Class có tiền tố compare- vì dự án nạp mọi file .css như CSS toàn cục. */
+
+.compare-back-link {
+  color: var(--green);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.compare-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+
+.compare-wide {
+  grid-column: span 2;
+}
+
+.compare-control {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.compare-error {
+  margin: 12px 0 0;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.compare-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.compare-column h2 {
+  margin: 0 0 6px;
+}
+
+.compare-after {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px var(--green-soft);
+}
+
+.compare-tag {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.compare-rate {
+  margin: 4px 0;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.compare-detail {
+  margin: 6px 0;
+  color: var(--muted);
+}
+
+.compare-fee {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 17px;
+}
+
+.compare-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.compare-summary {
+  margin-top: 20px;
+  background: var(--green-soft);
+  border-color: var(--green);
+  font-size: 17px;
+}
+
+.compare-summary p {
+  margin: 0;
+}
+
+.compare-how {
+  margin-top: 20px;
+}
+
+.compare-how h2 {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .compare-wide {
+    grid-column: auto;
+  }
+}
