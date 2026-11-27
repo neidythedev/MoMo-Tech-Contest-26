@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tính lãi thật</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap">
+<style>
+:root{
+  --bg:#F2F8F3; --card:#FFFFFF; --ink:#17332C; --muted:#5A6E68; --line:#D3E1DA; --soft:#E8F2EC; --field:#FFFFFF;
+  --sun:#FFD54A; --sun-ink:#17332C; --gain:#15805A; --gain-bg:#DDF3E7; --loss:#C8402B; --loss-bg:#FBE3DE; --warn-bg:#FFF0BF;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0F1F1B; --card:#182E28; --ink:#E8F2EE; --muted:#A0B6AF; --line:#2D4840; --soft:#1F3932; --field:#11241F;
+  --sun:#FFD54A; --sun-ink:#17332C; --gain:#66D9A9; --gain-bg:#173F33; --loss:#FF9C8A; --loss-bg:#4A241E; --warn-bg:#4B4015; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0F1F1B; --card:#182E28; --ink:#E8F2EE; --muted:#A0B6AF; --line:#2D4840; --soft:#1F3932; --field:#11241F;
+  --sun:#FFD54A; --sun-ink:#17332C; --gain:#66D9A9; --gain-bg:#173F33; --loss:#FF9C8A; --loss-bg:#4A241E; --warn-bg:#4B4015; color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px);scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 18px 60px}
+header h1{font-size:clamp(28px,5vw,40px);font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:0}
+header p{margin:6px 0 0;color:var(--muted);max-width:56ch}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:24px;margin-top:22px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)} body{padding-bottom:76px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+h2{font-size:18px;font-weight:600;margin:0 0 4px}
+.hint{font-size:14px;color:var(--muted);margin:0 0 12px}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tabs button{border:2px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-weight:600;border-radius:14px;padding:12px 6px;cursor:pointer;min-height:64px}
+.tabs button small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+.tabs button[aria-pressed="true"]{border-color:var(--ink);background:var(--soft)}
+
+textarea,input,select{font:inherit;color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:12px;padding:12px;width:100%}
+textarea{resize:vertical;min-height:92px}
+.btn{font:inherit;font-weight:600;border-radius:12px;padding:12px 18px;min-height:48px;cursor:pointer;border:2px solid var(--ink);background:transparent;color:var(--ink)}
+.btn.main{background:var(--sun);border-color:var(--sun);color:var(--sun-ink)}
+.btn.small{min-height:36px;padding:6px 12px;font-size:14px;border-width:1.5px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font:inherit;font-size:15px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer}
+.chip[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--bg);font-weight:600}
+.chip.eg{border-style:dashed;color:var(--muted);font-size:14px;min-height:34px;padding:5px 12px}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+.steps{list-style:none;margin:12px 0 0;padding:0;display:none;gap:6px;flex-wrap:wrap;font-size:13px}
+.steps.on{display:flex}
+.steps li{padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.steps li[data-s="run"]{background:var(--warn-bg);color:var(--ink);border-color:transparent}
+.steps li[data-s="ok"]{background:var(--gain-bg);color:var(--gain);border-color:transparent}
+.steps li[data-s="fail"]{background:var(--loss-bg);color:var(--loss);border-color:transparent}
+
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:520px){.fields{grid-template-columns:minmax(0,1fr)}}
+.f>span,.grp>span{display:block;font-size:15px;font-weight:500;margin-bottom:6px}
+.f em{font-style:normal;font-weight:400;color:var(--muted);font-size:13px}
+.money{position:relative}
+.money input{padding-right:34px;font-size:18px;font-weight:600}
+.money::after{content:"đ";position:absolute;right:13px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:500;pointer-events:none}
+.wide{grid-column:1/-1}
+.pctrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pctrow input{width:84px;text-align:center}
+.check{display:flex;align-items:center;gap:10px;font-size:15px;min-height:44px}
+.check input{width:22px;height:22px;flex:none}
+details.more{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+details.more>summary{cursor:pointer;font-weight:500;min-height:36px;display:flex;align-items:center;gap:8px}
+details.more>summary::before{content:"+";display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--soft);font-weight:600}
+details.more[open]>summary::before{content:"−"}
+details.more>summary::-webkit-details-marker{display:none}
+details.more .fields{margin-top:12px}
+.tag{display:inline-block;font-size:12.5px;font-weight:400;padding:1px 9px;border-radius:999px;background:var(--soft);color:var(--muted);margin-left:6px}
+.tag[data-k="chinh_thuc"]{background:var(--gain-bg);color:var(--gain)}
+.tag[data-k="uoc_tinh"],.tag[data-k="mac_dinh"]{background:var(--warn-bg);color:var(--ink)}
+[hidden]{display:none!important}
+
+.side{position:sticky;top:calc(14px + env(safe-area-inset-top,0px))}
+@media (max-width:900px){.side{position:static}}
+.result{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 18px 6px;margin-bottom:16px}
+.mood{display:inline-block;font-size:14px;font-weight:600;padding:3px 12px;border-radius:999px;background:var(--gain-bg);color:var(--gain)}
+.mood[data-k="lo"]{background:var(--loss-bg);color:var(--loss)} .mood[data-k="mong"]{background:var(--warn-bg);color:var(--ink)} .mood[data-k="lai"]{background:var(--warn-bg);color:var(--ink)}
+.say{font-size:clamp(22px,3.2vw,28px);font-weight:800;letter-spacing:-.015em;line-height:1.2;margin:10px 0 4px}
+.say b{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--sun) 75%,transparent) 60%);font-weight:800}
+.say.neg b{background:none;color:var(--loss)}
+.sub{color:var(--muted);font-size:15px;margin:0}
+.bar{display:flex;height:16px;border-radius:999px;overflow:hidden;margin:16px 0 8px;background:var(--soft)}
+.bar i{display:block;height:100%}
+.bar .von{background:var(--muted)} .bar .phi{background:var(--sun)} .bar .lai{background:var(--gain)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:currentColor}
+.legend .von::before{background:var(--muted)} .legend .phi::before{background:var(--sun)} .legend .lai::before{background:var(--gain)}
+.tries{display:grid;gap:8px;margin-top:16px}
+.try{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:15px}
+.try b{font-weight:600}
+.opts{display:grid;gap:8px;margin-top:14px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;font:inherit;text-align:left;border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:12px;padding:10px 12px;min-height:48px;cursor:pointer;width:100%}
+.opt[aria-pressed="true"]{border-color:var(--ink);background:var(--soft)}
+.opt small{color:var(--muted);font-size:14px}
+details.lines{margin:16px -18px 0;border-top:1px dashed var(--line)}
+details.lines>summary{cursor:pointer;padding:12px 18px;font-weight:500;font-size:15px}
+.receipt{padding:2px 18px 16px;font-size:15px}
+.ln{display:flex;align-items:baseline;gap:6px;padding:3px 0}
+.ln .dots{flex:1;border-bottom:1.5px dotted var(--line);transform:translateY(-4px);min-width:12px}
+.ln.minus .v::before{content:"− "}
+.ln.total{font-weight:600;border-top:1.5px dashed var(--muted);margin-top:6px;padding-top:8px}
+
+.msg textarea{min-height:128px;font-size:16px}
+.badge{font-size:14px;margin-top:10px;color:var(--muted)}
+.badge[data-k="ok"]{color:var(--gain)} .badge[data-k="bad"]{color:var(--loss)}
+footer{margin-top:22px;font-size:13px;color:var(--muted);max-width:75ch}
+
+.dock{display:none}
+@media (max-width:900px){
+  .dock{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));align-items:center;justify-content:space-between;gap:12px}
+  .dock span{font-size:13px;color:var(--muted);display:block}
+  .dock b{font-size:20px;font-weight:800}
+  .dock b.neg{color:var(--loss)}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Tính lãi thật</h1>
+    <p>Biết ngay bán giá này còn lãi bao nhiêu, sau khi trừ hết phí sàn, thuế và chi phí.</p>
+  </header>
+
+  <div class="grid">
+    <main>
+      <section class="card">
+        <h2>Bạn bán ở đâu?</h2>
+        <div class="tabs" role="group" aria-label="Chọn nơi bán" style="margin-top:10px">
+          <button type="button" data-san="shopee" aria-pressed="true">Shopee<small>giá niêm yết</small></button>
+          <button type="button" data-san="tiktok" aria-pressed="false">TikTok Shop<small>giá niêm yết</small></button>
+          <button type="button" data-san="facebook" aria-pressed="false">Facebook<small>khách trả giá</small></button>
+        </div>
+      </section>
+
+      <section class="card" id="askBlock">
+        <h2>Kể cho trợ lý nghe</h2>
+        <p class="hint">Gõ như đang nhắn tin, hoặc dán tin nhắn của khách. Trợ lý sẽ tự điền các ô bên dưới.</p>
+        <textarea id="ask" aria-label="Câu hỏi hoặc tin nhắn của khách" placeholder="Ví dụ: Mình bán áo khoác nữ, giá vốn 150k, định bán 300k. Lãi bao nhiêu?"></textarea>
+        <div class="chips" id="chips" style="margin-top:10px"></div>
+        <div class="row">
+          <button class="btn main" type="button" id="askBtn">Tính giúp mình</button>
+          <span class="note" id="askNote" role="status" style="margin:0"></span>
+        </div>
+        <ol class="steps" id="steps" aria-label="Các bước trợ lý đã làm">
+          <li data-k="hieu">Hiểu câu hỏi</li><li data-k="nganh">Tìm loại hàng</li><li data-k="tinh">Tính bằng công thức</li><li data-k="viet">Viết tin nhắn</li><li data-k="kiem">Kiểm tra số</li>
+        </ol>
+      </section>
+      <p class="note" id="noAI" hidden style="margin:-6px 4px 14px">Trợ lý chưa dùng được ở đây. Bạn điền các ô bên dưới, kết quả vẫn tính đầy đủ.</p>
+
+      <section class="card">
+        <h2>Thông tin chính</h2>
+        <p class="hint">Gõ “150k” hay “150.000” đều được. Sửa ô nào, kết quả đổi ngay.</p>
+        <div class="fields">
+          <label class="f" data-show="shopee tiktok"><span>Giá bạn định bán</span><div class="money"><input id="giaBan" inputmode="numeric" value="300.000"></div></label>
+          <label class="f" data-show="facebook"><span>Giá bạn đang chào</span><div class="money"><input id="giaChao" inputmode="numeric" value="260.000"></div></label>
+          <label class="f" data-show="facebook"><span>Giá khách trả</span><div class="money"><input id="giaKhach" inputmode="numeric" value="220.000"></div></label>
+          <label class="f"><span>Giá vốn <em>gồm cả đóng gói</em></span><div class="money"><input id="giaVon" inputmode="numeric" value="150.000"></div></label>
+
+          <div class="grp wide" data-show="shopee tiktok"><span>Bạn bán loại hàng gì?</span>
+            <div class="chips" id="nganhChips" role="group" aria-label="Loại hàng"></div>
+            <select id="nganh" hidden><option value="thoi_trang">Thời trang</option><option value="van_phong_pham">Văn phòng phẩm</option><option value="sac_dep">Sắc đẹp</option><option value="khac">Khác</option></select>
+          </div>
+          <div class="grp wide" data-show="shopee tiktok"><span>Bạn muốn lãi bao nhiêu phần trăm giá bán?</span>
+            <div class="pctrow" data-for="laiMM"><input id="laiMM" inputmode="decimal" value="20" aria-label="Lãi mong muốn, phần trăm"></div></div>
+          <div class="grp wide" data-show="facebook"><span>Lãi ít nhất bạn muốn giữ, theo phần trăm giá bán?</span>
+            <div class="pctrow" data-for="laiMin"><input id="laiMin" inputmode="decimal" value="20" aria-label="Lãi tối thiểu, phần trăm"></div></div>
+        </div>
+
+        <details class="more" id="more">
+          <summary><span id="moreLbl">Thêm chi phí khác: ship, quảng cáo, khuyến mãi</span></summary>
+          <div class="fields">
+            <label class="f wide" data-show="shopee tiktok"><span>Sản phẩm thuộc dòng nào trên sàn? <em>chọn đúng để tính sát hơn</em></span><select id="dong"></select></label>
+            <label class="f" data-show="shopee tiktok"><span>Phí sàn (%) <span class="tag" id="tag"></span></span><input id="tyLe" inputmode="decimal"></label>
+            <label class="f"><span>Số sản phẩm trong một đơn</span><input id="soLuong" inputmode="numeric" value="1"></label>
+            <label class="f" data-show="shopee tiktok"><span>Khuyến mãi do shop chịu</span><div class="money"><input id="km" inputmode="numeric" value="0"></div></label>
+            <label class="f" data-show="shopee tiktok"><span>Phí ship khách trả</span><div class="money"><input id="shipKhach" inputmode="numeric" value="0"></div></label>
+            <label class="f"><span>Phí ship shop chịu</span><div class="money"><input id="shipShop" inputmode="numeric" value="0"></div></label>
+            <label class="f" data-show="facebook"><span>Phí thu hộ COD</span><div class="money"><input id="cod" inputmode="numeric" value="0"></div></label>
+            <label class="f"><span>Quảng cáo <em>% doanh thu</em></span><input id="qcPct" inputmode="decimal" value="0"></label>
+            <label class="f"><span>Quảng cáo <em>tiền mỗi đơn</em></span><div class="money"><input id="qcDon" inputmode="numeric" value="0"></div></label>
+            <label class="check wide" data-show="shopee tiktok"><input type="checkbox" id="xtra"> <span id="xtraLbl"></span></label>
+            <label class="check wide" data-show="shopee"><input type="checkbox" id="piship"> <span>Shop tham gia PiShip (2.700đ mỗi đơn)</span></label>
+          </div>
+          <details class="more" data-show="shopee tiktok">
+            <summary>Phí sàn chưa đúng? Lấy tỷ lệ từ một đơn thật của shop</summary>
+            <div class="fields">
+              <label class="f"><span>Giá sản phẩm của đơn đó</span><div class="money"><input id="dtGia" inputmode="numeric" placeholder="300.000"></div></label>
+              <label class="f"><span>Phí sàn bị trừ trong đơn đó</span><div class="money"><input id="dtPhi" inputmode="numeric" placeholder="46.500"></div></label>
+            </div>
+            <div class="row"><button class="btn small" type="button" id="dtBtn">Dùng tỷ lệ của đơn này</button><span class="note" id="dtNote" style="margin:0"></span></div>
+          </details>
+        </details>
+      </section>
+    </main>
+
+    <aside class="side" id="ketqua">
+      <section class="result" aria-live="polite">
+        <span class="mood" id="mood"></span>
+        <p class="say" id="say"></p>
+        <p class="sub" id="sub"></p>
+        <div class="bar" id="bar" role="img"><i class="von"></i><i class="phi"></i><i class="lai"></i></div>
+        <div class="legend"><span class="von" id="lgVon"></span><span class="phi" id="lgPhi"></span><span class="lai" id="lgLai"></span></div>
+        <div id="extra"></div>
+        <details class="lines" id="linesBox" open>
+          <summary>Xem từng khoản bị trừ</summary>
+          <div class="receipt" id="rcLines"></div>
+        </details>
+      </section>
+
+      <section class="card msg">
+        <h2 id="msgTitle">Tin nhắn</h2>
+        <p class="hint" id="msgHint"></p>
+        <textarea id="msg" aria-labelledby="msgTitle"></textarea>
+        <div class="row">
+          <button class="btn main" type="button" id="copyBtn">Chép tin nhắn</button>
+          <button class="btn" type="button" id="writeBtn">Nhờ trợ lý viết</button>
+          <button class="btn small" type="button" id="tplBtn">Dùng tin mẫu</button>
+        </div>
+        <div class="badge" id="badge" role="status"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    Phí sàn lấy từ biểu phí Shopee áp dụng từ 23/05/2026 và TikTok Shop áp dụng từ 03/07/2026 cho shop thường, gồm ba ngành: thời trang, văn phòng phẩm, sắc đẹp. Phí thanh toán 6%, phí theo đơn 3.000đ, thuế sàn khấu trừ 1,5%. Facebook không có phí sàn. Bản thử: phí ship và COD trên Facebook nhập tay.
+  </footer>
+</div>
+
+<div class="dock"><div><span id="dockL">Lãi mỗi đơn</span><b id="dockV"></b></div><a class="btn small" href="#ketqua">Xem kết quả</a></div>
+
+<script id="fees" type="application/json">[["sp-0385","shopee","thoi_trang","Thời Trang Nam","Đồ hóa trang","",0.165],["sp-0386","shopee","thoi_trang","Thời Trang Nam","Hoodie & Áo nỉ","Áo hoodie",0.165],["sp-0387","shopee","thoi_trang","Thời Trang Nam","Hoodie & Áo nỉ","Khác",0.165],["sp-0388","shopee","thoi_trang","Thời Trang Nam","Hoodie & Áo nỉ","Áo nỉ",0.165],["sp-0389","shopee","thoi_trang","Thời Trang Nam","Đồ lót","Khác",0.165],["sp-0390","shopee","thoi_trang","Thời Trang Nam","Đồ lót","Sexy Innerwear",0.165],["sp-0391","shopee","thoi_trang","Thời Trang Nam","Đồ lót","Đồ lót giữ nhiệt",0.165],["sp-0392","shopee","thoi_trang","Thời Trang Nam","Đồ lót","Áo lót",0.165],["sp-0393","shopee","thoi_trang","Thời Trang Nam","Đồ lót","Quần lót",0.165],["sp-0394","shopee","thoi_trang","Thời Trang Nam","Áo khoác","Áo Khoác",0.165],["sp-0395","shopee","thoi_trang","Thời Trang Nam","Áo khoác","Khác",0.165],["sp-0396","shopee","thoi_trang","Thời Trang Nam","Áo khoác","Áo khoác vest",0.165],["sp-0397","shopee","thoi_trang","Thời Trang Nam","Áo khoác","Áo khoác mùa đông & Áo choàng",0.165],["sp-0398","shopee","thoi_trang","Thời Trang Nam","Quần jean","",0.145],["sp-0399","shopee","thoi_trang","Thời Trang Nam","Trang phục ngành nghề","",0.165],["sp-0400","shopee","thoi_trang","Thời Trang Nam","Khác","",0.165],["sp-0401","shopee","thoi_trang","Thời Trang Nam","Quần dài","Quần túi hộp",0.155],["sp-0402","shopee","thoi_trang","Thời Trang Nam","Quần dài","Quần jogger",0.155],["sp-0403","shopee","thoi_trang","Thời Trang Nam","Quần dài","Khác",0.155],["sp-0404","shopee","thoi_trang","Thời Trang Nam","Quần dài","Quần dài",0.155],["sp-0405","shopee","thoi_trang","Thời Trang Nam","Sets","",0.155],["sp-0406","shopee","thoi_trang","Thời Trang Nam","Quần đùi","",0.165],["sp-0407","shopee","thoi_trang","Thời Trang Nam","Đồ ngủ","",0.155],["sp-0408","shopee","thoi_trang","Thời Trang Nam","Vớ/ Tất","",0.165],["sp-0409","shopee","thoi_trang","Thời Trang Nam","Com lê","Khác",0.155],["sp-0410","shopee","thoi_trang","Thời Trang Nam","Com lê","Áo Khoác & Blazer",0.155],["sp-0411","shopee","thoi_trang","Thời Trang Nam","Com lê","Quần âu",0.155],["sp-0412","shopee","thoi_trang","Thời Trang Nam","Com lê","Bộ Com lê",0.155],["sp-0413","shopee","thoi_trang","Thời Trang Nam","Com lê","Áo vest & Gi lê",0.155],["sp-0414","shopee","thoi_trang","Thời Trang Nam","Áo len","",0.165],["sp-0415","shopee","thoi_trang","Thời Trang Nam","Áo","Khác",0.165],["sp-0416","shopee","thoi_trang","Thời Trang Nam","Áo","Áo polo",0.165],["sp-0417","shopee","thoi_trang","Thời Trang Nam","Áo","Áo sơ mi",0.165],["sp-0418","shopee","thoi_trang","Thời Trang Nam","Áo","Áo Thể Thao",0.165],["sp-0419","shopee","thoi_trang","Thời Trang Nam","Áo","Áo ba lỗ",0.165],["sp-0420","shopee","thoi_trang","Thời Trang Nam","Trang phục truyền thống","Bottoms",0.155],["sp-0421","shopee","thoi_trang","Thời Trang Nam","Trang phục truyền thống","Khác",0.155],["sp-0422","shopee","thoi_trang","Thời Trang Nam","Trang phục truyền thống","Bộ Đồ Thể Thao",0.155],["sp-0423","shopee","thoi_trang","Thời Trang Nam","Trang phục truyền thống","Áo",0.155],["sp-0561","shopee","thoi_trang","Thời Trang Nữ","Đồ hóa trang","",0.165],["sp-0562","shopee","thoi_trang","Thời Trang Nữ","Đầm","",0.165],["sp-0563","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải Batik",0.145],["sp-0564","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải canvas",0.145],["sp-0565","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải cotton",0.145],["sp-0566","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải denim",0.155],["sp-0567","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải da",0.145],["sp-0568","shopee","thoi_trang","Thời Trang Nữ","Vải","Khác",0.145],["sp-0569","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải nhung, lụa, satin",0.145],["sp-0570","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải nylon",0.145],["sp-0571","shopee","thoi_trang","Thời Trang Nữ","Vải","Vải len",0.145],["sp-0572","shopee","thoi_trang","Thời Trang Nữ","Hoodie & Áo nỉ","Áo hoodie",0.165],["sp-0573","shopee","thoi_trang","Thời Trang Nữ","Hoodie & Áo nỉ","Khác",0.165],["sp-0574","shopee","thoi_trang","Thời Trang Nữ","Hoodie & Áo nỉ","Áo nỉ",0.165],["sp-0575","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Áo blazer",0.155],["sp-0576","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Áo choàng",0.155],["sp-0577","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Áo Khoác",0.155],["sp-0578","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Khác",0.155],["sp-0579","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Áo khoác vest",0.155],["sp-0580","shopee","thoi_trang","Thời Trang Nữ","Áo khoác","Áo khoác mùa đông & Áo choàng",0.155],["sp-0581","shopee","thoi_trang","Thời Trang Nữ","Quần jean","",0.165],["sp-0582","shopee","thoi_trang","Thời Trang Nữ","Đồ liền thân","Đồ bay (Jumpsuits)",0.165],["sp-0583","shopee","thoi_trang","Thời Trang Nữ","Đồ liền thân","Khác",0.165],["sp-0584","shopee","thoi_trang","Thời Trang Nữ","Đồ liền thân","Quần yếm",0.165],["sp-0585","shopee","thoi_trang","Thời Trang Nữ","Đồ liền thân","Đồ bay ngắn (playsuits)",0.165],["sp-0586","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Phụ kiện đồ lót",0.165],["sp-0587","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Áo ngực",0.165],["sp-0588","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Khác",0.165],["sp-0589","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Quần lót",0.165],["sp-0590","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Đồ lót bảo hộ",0.165],["sp-0591","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Bộ Đồ Thể Thao",0.165],["sp-0592","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Đồ lót gợi cảm",0.165],["sp-0593","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Đồ định hình",0.165],["sp-0594","shopee","thoi_trang","Thời Trang Nữ","Đồ lót","Đồ lót giữ nhiệt",0.165],["sp-0595","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Đồ mặc cho con bú",0.165],["sp-0596","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Quần bầu, Váy bầu",0.165],["sp-0597","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Đầm bầu",0.165],["sp-0598","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Bộ đồ bầu",0.165],["sp-0599","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Áo bầu",0.165],["sp-0600","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Áo ngực cho con bú",0.165],["sp-0601","shopee","thoi_trang","Thời Trang Nữ","Đồ Bầu","Khác",0.165],["sp-0602","shopee","thoi_trang","Thời Trang Nữ","Khác","",0.165],["sp-0603","shopee","thoi_trang","Thời Trang Nữ","Quần","Quần legging",0.165],["sp-0604","shopee","thoi_trang","Thời Trang Nữ","Quần","Khác",0.165],["sp-0605","shopee","thoi_trang","Thời Trang Nữ","Quần","Quần dài",0.165],["sp-0606","shopee","thoi_trang","Thời Trang Nữ","Sets","Bộ đồ đôi",0.165],["sp-0607","shopee","thoi_trang","Thời Trang Nữ","Sets","Bộ đồ gia đình",0.165],["sp-0608","shopee","thoi_trang","Thời Trang Nữ","Sets","Đồ lẻ",0.165],["sp-0609","shopee","thoi_trang","Thời Trang Nữ","Sets","Khác",0.165],["sp-0610","shopee","thoi_trang","Thời Trang Nữ","Quần đùi","Khác",0.165],["sp-0611","shopee","thoi_trang","Thời Trang Nữ","Quần đùi","Quần đùi",0.165],["sp-0612","shopee","thoi_trang","Thời Trang Nữ","Quần đùi","Quần váy",0.165],["sp-0613","shopee","thoi_trang","Thời Trang Nữ","Váy","",0.165],["sp-0614","shopee","thoi_trang","Thời Trang Nữ","Đồ ngủ","Áo choàng ngủ, Áo khoác kimono",0.165],["sp-0615","shopee","thoi_trang","Thời Trang Nữ","Đồ ngủ","Váy ngủ",0.165],["sp-0616","shopee","thoi_trang","Thời Trang Nữ","Đồ ngủ","Khác",0.165],["sp-0617","shopee","thoi_trang","Thời Trang Nữ","Đồ ngủ","Pyjama",0.165],["sp-0618","shopee","thoi_trang","Thời Trang Nữ","Vớ/ Tất","Khác",0.165],["sp-0619","shopee","thoi_trang","Thời Trang Nữ","Vớ/ Tất","Quần tất",0.165],["sp-0620","shopee","thoi_trang","Thời Trang Nữ","Vớ/ Tất","Tất",0.165],["sp-0621","shopee","thoi_trang","Thời Trang Nữ","Áo len","",0.165],["sp-0622","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo liền thân",0.165],["sp-0623","shopee","thoi_trang","Thời Trang Nữ","Áo","Khác",0.165],["sp-0624","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo polo",0.165],["sp-0625","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo sơ mi",0.165],["sp-0626","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo Thể Thao",0.165],["sp-0627","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo hai dây và ba lỗ",0.165],["sp-0628","shopee","thoi_trang","Thời Trang Nữ","Áo","Áo ống",0.165],["sp-0629","shopee","thoi_trang","Thời Trang Nữ","Trang phục truyền thống","Bottoms",0.165],["sp-0630","shopee","thoi_trang","Thời Trang Nữ","Trang phục truyền thống","Dresses",0.165],["sp-0631","shopee","thoi_trang","Thời Trang Nữ","Trang phục truyền thống","Khác",0.165],["sp-0632","shopee","thoi_trang","Thời Trang Nữ","Trang phục truyền thống","Bộ Đồ Thể Thao",0.165],["sp-0633","shopee","thoi_trang","Thời Trang Nữ","Trang phục truyền thống","Áo",0.165],["sp-0634","shopee","thoi_trang","Thời Trang Nữ","Váy cưới","",0.165],["sp-0663","shopee","sac_dep","Sắc Đẹp","Bộ sản phẩm làm đẹp","",0.17],["sp-0664","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Dụng cụ làm thon gọn cơ thể",0.17],["sp-0665","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Dụng cụ chăm sóc da mặt",0.17],["sp-0666","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Dụng cụ chăm sóc tóc",0.17],["sp-0667","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Khác",0.17],["sp-0669","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Kem & sữa dưỡng thể",0.17],["sp-0670","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Khử mùi cơ thể",0.17],["sp-0671","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Mặt nạ ủ cơ thể",0.17],["sp-0672","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Dầu dưỡng da",0.17],["sp-0673","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Tẩy tế bào chết cơ thể",0.17],["sp-0674","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Xà phòng & sữa tắm",0.17],["sp-0675","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Chăm sóc ngực",0.17],["sp-0676","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Kem tẩy lông & wax lông",0.17],["sp-0677","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Dầu massage",0.17],["sp-0678","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Khác",0.17],["sp-0679","shopee","sac_dep","Sắc Đẹp","Đồ dùng phòng tắm & Chăm sóc cơ thể bé","Chống nắng cho bé",0.17],["sp-0680","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Dụng cụ trang điểm",0.17],["sp-0681","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Dầu xả",0.17],["sp-0682","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Thuốc nhuộm tóc",0.17],["sp-0683","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Sản phẩm tạo kiểu tóc",0.17],["sp-0684","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Sản phẩm dưỡng tóc",0.17],["sp-0685","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Khác",0.17],["sp-0686","shopee","sac_dep","Sắc Đẹp","Chăm sóc tóc","Dầu gội",0.17],["sp-0687","shopee","sac_dep","Sắc Đẹp","Chăm sóc tay, chân & móng","Chăm sóc chân",0.17],["sp-0688","shopee","sac_dep","Sắc Đẹp","Chăm sóc tay, chân & móng","Chăm sóc tay",0.17],["sp-0689","shopee","sac_dep","Sắc Đẹp","Chăm sóc tay, chân & móng","Chăm sóc móng",0.17],["sp-0690","shopee","sac_dep","Sắc Đẹp","Chăm sóc tay, chân & móng","Khác",0.17],["sp-0691","shopee","sac_dep","Sắc Đẹp","Trang điểm","Trang điểm mắt",0.17],["sp-0692","shopee","sac_dep","Sắc Đẹp","Trang điểm","Trang điểm mặt",0.17],["sp-0693","shopee","sac_dep","Sắc Đẹp","Trang điểm","Trang điểm môi",0.17],["sp-0694","shopee","sac_dep","Sắc Đẹp","Trang điểm","Tẩy trang",0.17],["sp-0695","shopee","sac_dep","Sắc Đẹp","Trang điểm","Khác",0.17],["sp-0696","shopee","sac_dep","Sắc Đẹp","Chăm sóc nam giới","Sữa tắm & chăm sóc cơ thể",0.17],["sp-0697","shopee","sac_dep","Sắc Đẹp","Chăm sóc nam giới","Chăm sóc lông",0.17],["sp-0698","shopee","sac_dep","Sắc Đẹp","Chăm sóc nam giới","Khác",0.17],["sp-0699","shopee","sac_dep","Sắc Đẹp","Chăm sóc nam giới","Sản phẩm cạo râu & hớt tóc",0.17],["sp-0700","shopee","sac_dep","Sắc Đẹp","Chăm sóc nam giới","Chăm sóc da",0.17],["sp-0701","shopee","sac_dep","Sắc Đẹp","Khác","",0.17],["sp-0702","shopee","sac_dep","Sắc Đẹp","Nước hoa","",0.17],["sp-0703","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Sản phẩm trị mụn",0.17],["sp-0704","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Kem dưỡng sau chống nắng",0.17],["sp-0705","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Giấy thấm dầu",0.17],["sp-0706","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Sản phẩm dưỡng mắt",0.17],["sp-0707","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Mặt nạ",0.17],["sp-0708","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Tẩy tế bào chết",0.17],["sp-0709","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Kem chống nắng cho mặt",0.17],["sp-0710","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Sữa rửa mặt",0.17],["sp-0711","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Xịt khoáng",0.17],["sp-0712","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Kem dưỡng ẩm",0.17],["sp-0713","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Dầu dưỡng ẩm",0.17],["sp-0714","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Tinh chất dưỡng",0.17],["sp-0715","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Sản phẩm dưỡng môi",0.17],["sp-0716","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Khác",0.17],["sp-0717","shopee","sac_dep","Sắc Đẹp","Chăm sóc da mặt","Nước cân bằng da",0.17],["sp-0722","shopee","sac_dep","Sắc Đẹp","Dụng cụ làm đẹp","Dụng cụ tẩy lông",0.17],["sp-1260","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Sơn Acrylic",0.13],["sp-1261","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Vải & Giá Vẽ",0.13],["sp-1262","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Bút Chì Màu",0.13],["sp-1263","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Bút Màu & Phấn Màu",0.13],["sp-1264","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Sơn Dầu",0.13],["sp-1265","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Khác",0.13],["sp-1266","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Cọ Vẽ",0.13],["sp-1267","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Bảng Màu",0.13],["sp-1268","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Sổ vẽ phác thảo",0.13],["sp-1269","shopee","van_phong_pham","Văn Phòng Phẩm","Họa cụ","Màu Nước",0.13],["sp-1270","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Xốp Chống Sốc",0.11],["sp-1271","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Hộp Carton",0.11],["sp-1272","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Túi Quà Tặng",0.11],["sp-1273","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Hộp Quà Tặng",0.11],["sp-1274","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Giấy Gói Quà",0.11],["sp-1275","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Khác",0.11],["sp-1276","shopee","van_phong_pham","Văn Phòng Phẩm","Quà Tặng - Giấy Gói","Ruy Băng",0.11],["sp-1277","shopee","van_phong_pham","Văn Phòng Phẩm","Thư Tín","Phong Bì & Bao Lì Xì",0.13],["sp-1278","shopee","van_phong_pham","Văn Phòng Phẩm","Thư Tín","Khác",0.16],["sp-1279","shopee","van_phong_pham","Văn Phòng Phẩm","Thư Tín","Bưu Thiếp",0.13],["sp-1280","shopee","van_phong_pham","Văn Phòng Phẩm","Thư Tín","Tem Các Loại",0.13],["sp-1281","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Giấy Mỹ Thuật",0.13],["sp-1282","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Bọc Sách",0.13],["sp-1283","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Đánh Dấu Trang",0.13],["sp-1284","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Nhãn Dán Các Loại",0.13],["sp-1285","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Ruột Sổ",0.13],["sp-1286","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Giấy Ghi Chú",0.13],["sp-1287","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Tập, Vở Các Loại",0.13],["sp-1288","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Khác",0.16],["sp-1289","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Giấy In",0.13],["sp-1290","shopee","van_phong_pham","Văn Phòng Phẩm","Sổ & Giấy Các Loại","Giấy Nhiệt",0.13],["sp-1291","shopee","van_phong_pham","Văn Phòng Phẩm","Khác","",0.16],["sp-1292","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Máy tính cầm tay",0.13],["sp-1293","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Lịch",0.13],["sp-1294","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Kẹp & Ghim Bấm",0.13],["sp-1295","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Dụng Cụ Lưu Trữ Giấy Tờ",0.13],["sp-1296","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Hồ Dán",0.13],["sp-1297","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Máy Đục Lỗ",0.13],["sp-1298","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Mực Đóng Dấu",0.12],["sp-1299","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Máy In Nhãn",0.12],["sp-1300","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Dây Đeo Thẻ & Thẻ Tên",0.13],["sp-1301","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Khác",0.13],["sp-1302","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Dao Rọc Giấy & Máy Cắt Giấy",0.13],["sp-1303","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Hộp Bút",0.13],["sp-1304","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Thước Các Loại & Giấy Nến",0.13],["sp-1305","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Kéo",0.13],["sp-1306","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Gọt bút chì",0.13],["sp-1307","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Đồ Bấm Kim và Kim Bấm",0.13],["sp-1308","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Dây & Băng Keo Dán",0.13],["sp-1309","shopee","van_phong_pham","Văn Phòng Phẩm","Thiết Bị Trường Học","Bảng Viết & Giá Treo Bảng",0.13],["sp-1310","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Dụng Cụ Tẩy Xóa",0.13],["sp-1311","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Bút Dạ Quang",0.13],["sp-1312","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Bút Lông Màu",0.13],["sp-1313","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Khác",0.13],["sp-1314","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Bút Chì",0.13],["sp-1315","shopee","van_phong_pham","Văn Phòng Phẩm","Bút Các Loại","Bút & Mực",0.13],["tt-0391","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần nam","Quần jean",0.13],["tt-0392","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần nam","Quần dài",0.14],["tt-0393","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần nam","Quần short",0.15],["tt-0394","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ ngủ & đồ mặc nhà cho nam","Áo liền quần rộng",0.145],["tt-0395","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ ngủ & đồ mặc nhà cho nam","Áo choàng tắm & Áo choàng",0.14],["tt-0396","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ ngủ & đồ mặc nhà cho nam","Áo ngủ",0.14],["tt-0397","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ ngủ & đồ mặc nhà cho nam","Bộ ngủ",0.14],["tt-0398","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần áo Nam Á nam","Kurta",0.14],["tt-0399","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần áo Nam Á nam","Áo sơ mi",0.14],["tt-0400","tiktok","thoi_trang","Trang phục nam & Đồ lót","Quần áo Nam Á nam","Quần dài",0.14],["tt-0401","tiktok","thoi_trang","Trang phục nam & Đồ lót","Trang phục đặc biệt dành cho nam","Trang phục & Phụ kiện",0.15],["tt-0402","tiktok","thoi_trang","Trang phục nam & Đồ lót","Trang phục đặc biệt dành cho nam","Trang phục truyền thống",0.14],["tt-0403","tiktok","thoi_trang","Trang phục nam & Đồ lót","Trang phục đặc biệt dành cho nam","Quần áo bảo hộ lao động & Đồng phục",0.15],["tt-0404","tiktok","thoi_trang","Trang phục nam & Đồ lót","Bộ vét và quần yếm nam","Bộ",0.14],["tt-0405","tiktok","thoi_trang","Trang phục nam & Đồ lót","Bộ vét và quần yếm nam","Bộ vét",0.14],["tt-0406","tiktok","thoi_trang","Trang phục nam & Đồ lót","Bộ vét và quần yếm nam","Quần yếm",0.14],["tt-0407","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo hoodie & Áo len",0.15],["tt-0408","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo khoác & Áo choàng",0.15],["tt-0409","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Hàng dệt kim",0.15],["tt-0410","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo Polo",0.15],["tt-0411","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo sơ mi",0.15],["tt-0412","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo thun",0.15],["tt-0413","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo gi lê",0.15],["tt-0414","tiktok","thoi_trang","Trang phục nam & Đồ lót","Áo nam","Áo gilê và Áo gilet",0.14],["tt-0415","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ lót nam","Áo gi lê",0.15],["tt-0416","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ lót nam","Đồ giữ ấm mặc bên trong",0.15],["tt-0417","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ lót nam","Đồ lót",0.15],["tt-0418","tiktok","thoi_trang","Trang phục nam & Đồ lót","Đồ lót nam","Tất",0.15],["tt-0728","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Quần nữ",0.15],["tt-0729","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Váy nữ",0.15],["tt-0730","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Đồ ngủ & đồ mặc nhà nữ",0.15],["tt-0731","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Trang phục đặc biệt nữ",0.15],["tt-0732","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Bộ suit & bộ đồ nữ",0.14],["tt-0733","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Áo nữ",0.15],["tt-0734","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo nữ ngoại cỡ","Đồ lót nữ",0.15],["tt-0735","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Quần jean",0.15],["tt-0736","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Quần legging",0.15],["tt-0737","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Quần dài",0.15],["tt-0738","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Quần phối chân váy & quần short váy",0.15],["tt-0739","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Quần short",0.15],["tt-0740","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần nữ","Chân váy",0.15],["tt-0741","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Váy nữ","Váy phù dâu",0.15],["tt-0742","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Váy nữ","Váy thường mặc",0.15],["tt-0743","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Váy nữ","Váy dự tiệc",0.15],["tt-0744","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Váy nữ","Váy cưới",0.15],["tt-0745","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ ngủ & đồ mặc nhà cho nữ","Áo choàng tắm & Áo choàng",0.15],["tt-0746","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ ngủ & đồ mặc nhà cho nữ","Váy ngủ",0.15],["tt-0747","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ ngủ & đồ mặc nhà cho nữ","Áo liền quần rộng",0.15],["tt-0748","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ ngủ & đồ mặc nhà cho nữ","Bộ ngủ",0.15],["tt-0749","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo Nam Á nữ","Váy",0.15],["tt-0750","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo Nam Á nữ","Salwar Kameez",0.15],["tt-0751","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo Nam Á nữ","Saree",0.15],["tt-0752","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Quần áo Nam Á nữ","Bộ suit",0.15],["tt-0753","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Trang phục đặc biệt dành cho nữ","Trang phục & Phụ kiện",0.15],["tt-0754","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Trang phục đặc biệt dành cho nữ","Trang phục truyền thống",0.15],["tt-0755","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Trang phục đặc biệt dành cho nữ","Quần áo bảo hộ lao động & Đồng phục",0.15],["tt-0756","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Bộ vét và quần yếm nữ","Bộ đồ cho cặp đôi",0.15],["tt-0757","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Bộ vét và quần yếm nữ","Bộ đồ cho gia đình",0.15],["tt-0758","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Bộ vét và quần yếm nữ","Quần yếm",0.15],["tt-0759","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Bộ vét và quần yếm nữ","Bộ",0.15],["tt-0760","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Bộ vét và quần yếm nữ","Bộ vét",0.15],["tt-0761","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo cánh & Áo sơ mi",0.15],["tt-0762","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Bodysuit",0.15],["tt-0763","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo hoodie & Áo len",0.15],["tt-0764","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo khoác & Áo choàng",0.14],["tt-0765","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Hàng dệt kim",0.15],["tt-0766","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo Polo",0.15],["tt-0767","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo thun",0.15],["tt-0768","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo vest, Tank Top & Áo quây",0.15],["tt-0769","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Áo nữ","Áo gilê",0.14],["tt-0770","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Phụ kiện áo lót",0.15],["tt-0771","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Áo lót không gọng",0.15],["tt-0772","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Áo lót",0.15],["tt-0773","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Đồ nội y",0.15],["tt-0774","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Quần lót",0.15],["tt-0775","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Đồ lót định hình",0.15],["tt-0776","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Tất",0.15],["tt-0777","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Đồ giữ ấm mặc bên trong",0.15],["tt-0778","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Quần bó",0.15],["tt-0779","tiktok","thoi_trang","Trang phục nữ & Đồ lót","Đồ lót nữ","Bộ đồ lót",0.15],["tt-0838","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Vật tư dùng cho công việc kế toán",0.145],["tt-0839","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Họa cụ",0.115],["tt-0840","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Vật tư dùng trong văn phòng",0.145],["tt-0841","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Lịch & Phụ kiện",0.115],["tt-0842","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Thẻ",0.12],["tt-0843","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Phụ kiện & Giá để đồ bàn học",0.115],["tt-0844","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Phong bì & Đồ bưu điện",0.12],["tt-0845","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Quà tặng & Giấy gói",0.1],["tt-0846","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Phù hiệu & Đồ đi kèm",0.12],["tt-0847","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Nhãn, Bìa phân trang & Tem",0.12],["tt-0848","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Sổ tay & Giấy",0.12],["tt-0849","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Dụng cụ cắt dùng trong văn phòng",0.12],["tt-0850","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Sản phẩm giữ tài liệu văn phòng",0.115],["tt-0851","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Dụng cụ đo dùng trong văn phòng",0.12],["tt-0852","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Dụng cụ thuyết trình dùng trong văn phòng",0.12],["tt-0853","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Đồ dùng học tập & giáo dục",0.115],["tt-0854","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Băng dán, keo dán & chốt buộc",0.12],["tt-0855","tiktok","van_phong_pham","Máy tính & Thiết bị Văn phòng","Văn phòng phẩm & Vật tư","Đồ để viết & sửa",0.115],["tt-0970","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Sữa tắm & Xà phòng",0.155],["tt-0971","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Dầu xoa bóp & dầu dưỡng thể",0.155],["tt-0972","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Bộ dụng cụ chăm sóc cơ thể",0.155],["tt-0973","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Mặt nạ cơ thể",0.155],["tt-0974","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Kem & Sữa dưỡng thể",0.155],["tt-0975","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Tẩy tế bào chết & Lột da cơ thể",0.155],["tt-0976","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Kem định hình cơ thể",0.155],["tt-0977","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Kem chống nắng",0.155],["tt-0978","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Chăm sóc ngực",0.155],["tt-0979","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Khử mùi",0.155],["tt-0980","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Kem, wax và nước cạo râu",0.155],["tt-0981","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Dụng cụ xoa bóp thủ công",0.15],["tt-0982","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Chăm sóc cổ",0.155],["tt-0983","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Phấn rôm",0.155],["tt-0984","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Đồ tắm & Chăm sóc cơ thể","Dầu thuộc da & tự thuộc da",0.155],["tt-0985","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Kính áp tròng màu",0.15],["tt-0986","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Kính áp tròng",0.15],["tt-0987","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Bộ dụng cụ cho kính áp tròng",0.15],["tt-0988","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Dung dịch ngâm rửa kính áp tròng & Thuốc nhỏ mắt",0.15],["tt-0989","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Thuốc nhỏ tai",0.15],["tt-0990","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Nút tai",0.15],["tt-0991","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Sản phẩm lấy ráy tai",0.15],["tt-0992","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Kính đọc sách",0.15],["tt-0993","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mắt & tai","Mặt nạ ngủ",0.15],["tt-0994","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Kem bôi âm đạo",0.15],["tt-0995","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Sản phẩm khử mùi vùng kín",0.15],["tt-0996","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Dung dịch vệ sinh phụ nữ",0.15],["tt-0997","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Bình xịt & kem mãn kinh",0.15],["tt-0998","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Cốc nguyệt san",0.15],["tt-0999","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Khăn vệ sinh",0.15],["tt-1000","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho phụ nữ","Băng vệ sinh",0.15],["tt-1001","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Nước hoa","Bộ nước hoa",0.155],["tt-1002","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Nước hoa","Nước hoa nam",0.155],["tt-1003","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Nước hoa","Nước hoa",0.155],["tt-1004","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Nước hoa","Nước hoa unisex",0.155],["tt-1005","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Nước hoa","Nước hoa nữ",0.155],["tt-1006","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Bàn chải & lược chải tóc",0.16],["tt-1007","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Thuốc nhuộm tóc",0.155],["tt-1008","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Sản phẩm chống rụng tóc",0.155],["tt-1009","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Điều trị tóc / điều trị da đầu",0.155],["tt-1010","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Bột tạo kiểu tóc",0.155],["tt-1011","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Dụng cụ tạo kiểu không nhiệt",0.155],["tt-1012","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Keo bọt & Gel",0.155],["tt-1013","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc & Tạo kiểu tóc","Dầu gội & Dầu xả",0.155],["tt-1014","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc tay, chân & móng","Sản phẩm kiểm soát mùi hôi chân",0.155],["tt-1015","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc tay, chân & móng","Sữa dường, kem & tẩy tế bào chết cho tay",0.155],["tt-1016","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc tay, chân & móng","Mặt nạ tay & chân",0.155],["tt-1017","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc tay, chân & móng","Chai khử trùng cầm tay",0.15],["tt-1018","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc tay, chân & móng","Nước rửa tay",0.155],["tt-1019","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Kem BB và Kem CC",0.155],["tt-1020","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Phấn má",0.155],["tt-1021","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Trang điểm cơ thể",0.155],["tt-1022","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Phấn tạo khối & Phấn bắt sáng",0.155],["tt-1023","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Kem che khuyết điểm & Phấn nền",0.155],["tt-1024","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Tăm bông",0.155],["tt-1025","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Chì & Gel kẻ lông mày",0.155],["tt-1026","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Kẹp uốn mi",0.16],["tt-1027","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Kẻ mắt & Kẻ viền môi",0.155],["tt-1028","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Phấn mắt",0.155],["tt-1029","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Mí mắt giả & keo",0.155],["tt-1030","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Kem dưỡng mi",0.155],["tt-1031","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Son môi & Son bóng",0.155],["tt-1032","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Lớp nền trang điểm và Kem lót",0.155],["tt-1033","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Mút trang điểm",0.155],["tt-1034","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Cọ trang điểm",0.155],["tt-1035","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Xịt cố định lớp trang điểm",0.155],["tt-1036","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Gương trang điểm",0.16],["tt-1037","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Tẩy trang",0.155],["tt-1038","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Bộ trang điểm",0.155],["tt-1039","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Dụng cụ trang điểm",0.155],["tt-1040","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Mascara",0.155],["tt-1041","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Phấn",0.155],["tt-1042","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Bông phấn",0.16],["tt-1043","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Máy & bộ dụng cụ xăm hình",0.155],["tt-1044","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Xóa hình xăm",0.155],["tt-1045","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Trang điểm","Hình xăm tạm thời",0.15],["tt-1046","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Đồ tắm & Chăm sóc cơ thể",0.155],["tt-1047","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Chăm sóc tóc",0.155],["tt-1048","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Đồ trang điểm",0.155],["tt-1049","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Phụ kiện cạo thủ công",0.155],["tt-1050","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Dao cạo",0.155],["tt-1051","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Bọt cạo râu & Nước hoa sau khi cạo râu",0.155],["tt-1052","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Bộ dụng cụ cạo",0.155],["tt-1053","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Sản phẩm chăm sóc dành cho nam giới","Chăm sóc da",0.155],["tt-1054","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Dụng cụ làm móng tay & chân",0.155],["tt-1055","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Vẽ móng & Sơn móng tay",0.155],["tt-1056","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Phụ kiện & đồ trang trí móng nghệ thuật",0.16],["tt-1057","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Bộ dụng cụ sơn móng tay",0.155],["tt-1058","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Nước tẩy sơn móng tay",0.155],["tt-1059","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc móng","Điều trị móng",0.155],["tt-1060","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Chỉ & tăm nha khoa",0.15],["tt-1061","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Chăm sóc răng miệng",0.15],["tt-1062","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Nước súc miệng",0.15],["tt-1063","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Vệ sinh mũi",0.14],["tt-1064","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Bộ dụng cụ chăm sóc răng miệng",0.15],["tt-1065","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Xịt miệng",0.15],["tt-1066","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Phụ kiện chỉnh nha",0.15],["tt-1067","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Làm trắng răng",0.15],["tt-1068","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Cây cạo lưỡi",0.15],["tt-1069","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Bàn chải đánh răng",0.15],["tt-1070","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc mũi & răng miệng","Kem đánh răng",0.15],["tt-1071","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Phụ kiện",0.155],["tt-1072","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Thiết bị Làm đẹp cơ thể",0.155],["tt-1073","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Máy uốn & ép tóc",0.155],["tt-1074","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Dao cạo lông mày điện",0.155],["tt-1075","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Dao cạo râu điện",0.155],["tt-1076","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Bàn chải đánh răng điện",0.15],["tt-1077","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Thiết bị làm đẹp da mặt",0.155],["tt-1078","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Máy sấy tóc",0.155],["tt-1079","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Máy tẩy lông",0.155],["tt-1080","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Máy xén & Tông đơ cắt tóc",0.155],["tt-1081","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Thiết bị massage",0.15],["tt-1082","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Dụng cụ tỉa lông mũi & tai",0.155],["tt-1083","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Thiết bị chăm sóc cá nhân","Máy tăm nước",0.095],["tt-1084","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Sản phẩm đặc trị mụn",0.155],["tt-1085","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Sản phẩm đặc trị mắt",0.155],["tt-1086","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Mặt nạ",0.155],["tt-1087","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Tẩy tế bào chết & Lột da mặt",0.155],["tt-1088","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Sữa rửa mặt",0.155],["tt-1089","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Kem massage mặt",0.155],["tt-1090","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Kem chống nắng cho da mặt",0.155],["tt-1091","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Sản phẩm đặc trị môi",0.155],["tt-1092","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Kem dưỡng ẩm & Xịt thơm",0.155],["tt-1093","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Sản phẩm đặc trị mũi",0.155],["tt-1094","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Serum & Tinh chất",0.155],["tt-1095","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Bộ dụng cụ chăm sóc da",0.155],["tt-1096","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Dụng cụ chăm sóc da",0.155],["tt-1097","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc da","Toner",0.155],["tt-1098","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc cá nhân đặc biệt","Tã người lớn",0.155],["tt-1099","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc cá nhân đặc biệt","Vá nhiệt",0.14],["tt-1100","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc cá nhân đặc biệt","Túi chườm nước đá",0.14],["tt-1101","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc cá nhân đặc biệt","Tấm lót giường thấm nước tiểu",0.15],["tt-1102","tiktok","sac_dep","Chăm sóc sắc đẹp & Chăm sóc cá nhân","Chăm sóc cá nhân đặc biệt","Thuốc đuổi côn trùng",0.15]]</script>
+<script>const CFG = {
+  shopee: { ten: "Shopee", tt: 0.06, don: 3000, thue: 0.015, xtra: { r: 0.055, cap: 50000 }, piship: 2700, macDinh: null },
+  tiktok: { ten: "TikTok Shop", tt: 0.06, don: 3000, thue: 0.015, xtra: { r: 0.05, cap: 50000 }, piship: 0, macDinh: 0.14 },
+  facebook: { ten: "Facebook", tt: 0, don: 0, thue: 0, xtra: null, piship: 0, macDinh: 0 },
+};
+const NGANH = { thoi_trang: "Thời trang", van_phong_pham: "Văn phòng phẩm", sac_dep: "Sắc đẹp", khac: "Ngành khác" };
+
+// d: { san, gia, km, giaVon, sl, r, shipKhach, shipShop, a, qcDon, cod, xtra, piship }
+function chuan(d) {
+  return { km: 0, sl: 1, r: 0, shipKhach: 0, shipShop: 0, a: 0, qcDon: 0, cod: 0, xtra: false, piship: false, ...d };
+}
+function gop(d0, chamTran) {
+  const d = chuan(d0), c = CFG[d.san];
+  let R = d.r + c.tt + c.thue + d.a;
+  let F = c.don + c.tt * d.shipKhach + d.shipShop + d.qcDon + d.cod;
+  let Fsp = 0;
+  if (d.xtra && c.xtra) { if (chamTran) Fsp += c.xtra.cap; else R += c.xtra.r; }
+  if (d.piship) F += c.piship;
+  return { R, F, Fsp };
+}
+function tinhLai(d0) {
+  const d = chuan(d0), c = CFG[d.san];
+  const B = d.gia - d.km, dt = B * d.sl;
+  const k = {
+    phiSan: Math.round(dt * d.r),
+    phiThanhToan: Math.round((dt + d.shipKhach) * c.tt),
+    phiTheoDon: c.don,
+    voucherXtra: d.xtra && c.xtra ? Math.round(Math.min(B * c.xtra.r, c.xtra.cap)) * d.sl : 0,
+    piship: d.piship ? c.piship : 0,
+    quangCao: Math.round(dt * d.a) + d.qcDon,
+    giaoHang: d.shipShop + d.cod,
+    thue: Math.round(dt * c.thue),
+  };
+  const tong = Object.values(k).reduce((x, y) => x + y, 0);
+  const von = d.giaVon * d.sl;
+  const lai = dt - tong - von;
+  return { B, dt, k, tong, von, lai, pct: dt > 0 ? lai / dt : 0 };
+}
+// Giá một sản phẩm (sau khuyến mãi của shop) để lãi X trên giá bán. X = 0 là hòa vốn.
+function giaChoLai(d0, X) {
+  const d = chuan(d0);
+  const giai = (cham) => {
+    const { R, F, Fsp } = gop(d, cham);
+    const mau = 1 - R - X;
+    return mau <= 0 ? null : (d.giaVon + Fsp + F / d.sl) / mau;
+  };
+  let B = giai(false);
+  const x = CFG[d.san].xtra;
+  if (B !== null && d.xtra && x && B * x.r > x.cap) B = giai(true);
+  return B === null ? null : Math.ceil(B);
+}
+function phanLoai(giaKhach, giaChao, giaDay) {
+  if (giaKhach >= giaChao) return "chot";
+  if (giaKhach >= giaDay) return "tra_gia_lai";
+  return "tu_choi";
+}
+const lenNghin = (x) => Math.ceil(x / 1000) * 1000;
+// Các mức giá để trả lời khách trên Facebook, đều do code tính và không thấp hơn giá đáy.
+function phuongAn(giaKhach, giaChao, giaDay) {
+  const day = lenNghin(giaDay), loai = phanLoai(giaKhach, giaChao, giaDay);
+  let ds;
+  if (loai === "chot") ds = [giaKhach];
+  else if (loai === "tra_gia_lai") ds = [giaChao, lenNghin((giaKhach + giaChao) / 2), giaKhach];
+  else ds = [giaChao, lenNghin((day + giaChao) / 2), day];
+  ds = [...new Set(ds.filter((g) => g >= giaDay && g <= Math.max(giaChao, giaKhach)))].sort((a, b) => b - a);
+  return { loai, ds };
+}
+// Đọc số tiền người bán gõ: "150k", "1,5tr", "300.000".
+function docTien(s) {
+  if (typeof s === "number") return s;
+  s = String(s || "").trim().toLowerCase();
+  if (!s) return 0;
+  const m = /^([\d.,]+)\s*(k|nghìn|ngàn|tr|triệu)?/.exec(s);
+  if (!m) return 0;
+  let t = m[1];
+  if (m[2]) { const v = parseFloat(t.replace(/\./g, "").replace(",", ".")) || parseFloat(t.replace(",", ".")) || 0; return Math.round(v * (m[2][0] === "t" ? 1e6 : 1e3)); }
+  return parseInt(t.replace(/[.,]/g, ""), 10) || 0;
+}
+// Tìm các con số trong tin nhắn để so với kết quả công thức.
+function soTrongTin(text) {
+  const out = { tien: [], pct: [] };
+  const re = /(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(k\b|nghìn|ngàn|tr\b|triệu|%|đ|₫|vnđ|vnd)?/gi;
+  let m;
+  while ((m = re.exec(text))) {
+    const raw = m[1], suf = (m[2] || "").toLowerCase();
+    let v = /^\d{1,3}([.,]\d{3})+$/.test(raw) ? parseInt(raw.replace(/[.,]/g, ""), 10) : parseFloat(raw.replace(",", "."));
+    if (suf === "%") { out.pct.push(v); continue; }
+    if (suf === "k" || suf === "nghìn" || suf === "ngàn") v *= 1e3;
+    if (suf === "tr" || suf === "triệu") v *= 1e6;
+    v = Math.round(v);
+    if (v >= 1000) out.tien.push(v);
+  }
+  return out;
+}
+function kiemTraSo(text, tienDuocDung, pctDuocDung) {
+  const s = soTrongTin(text), ok = new Set(tienDuocDung.map(Math.round));
+  const saiTien = s.tien.filter((v) => !ok.has(v));
+  const saiPct = s.pct.filter((p) => !pctDuocDung.some((q) => Math.abs(q - p) < 0.11));
+  return { dat: !saiTien.length && !saiPct.length, saiTien, saiPct };
+}
+if (typeof module !== "undefined" && module.exports) module.exports = { CFG, tinhLai, giaChoLai, phanLoai, phuongAn, docTien, soTrongTin, kiemTraSo, gop };
+</script>
+<script>
+(function(){
+"use strict";
+const $=(id)=>document.getElementById(id);
+const FEES=JSON.parse($("fees").textContent).map(r=>({ma:r[0],san:r[1],nganh:r[2],c1:r[3],c2:r[4],c3:r[5],r:r[6]}));
+const fmt=(n)=>Math.round(n).toLocaleString("vi-VN")+"đ";
+const pctTxt=(x,d=1)=>(Math.round(x*1000)/10).toLocaleString("vi-VN",{maximumFractionDigits:d})+"%";
+const num=(id)=>docTien($(id).value);
+const dec=(id)=>{const v=parseFloat(String($(id).value).replace(",","."));return isFinite(v)?v:0;};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+const S={san:"shopee",ma:{shopee:null,tiktok:null},tay:{shopee:null,tiktok:null},ten:"",sample:null,last:null,mau:true,cu:false,chon:null};
+const TIEN=["giaBan","giaChao","giaKhach","giaVon","km","shipKhach","shipShop","cod","qcDon","dtGia","dtPhi"];
+
+function tenDong(d){return [d.c1,d.c2,d.c3].filter(Boolean).join(" › ");}
+function khoang(san,nganh){
+  const ds=FEES.filter(d=>d.san===san&&d.nganh===nganh).map(d=>d.r); if(!ds.length) return null;
+  const dem={}; ds.forEach(t=>dem[t]=(dem[t]||0)+1);
+  const pho=Number(Object.keys(dem).sort((a,b)=>dem[b]-dem[a]||b-a)[0]);
+  return {min:Math.min(...ds),max:Math.max(...ds),pho};
+}
+function phiSan(){
+  const san=S.san, nganh=$("nganh").value;
+  if(san==="facebook") return {r:0,k:"chinh_thuc"};
+  if(S.tay[san]!==null) return {r:S.tay[san],k:"shop_tu_nhap"};
+  const d=FEES.find(x=>x.ma===S.ma[san]);
+  if(d) return {r:d.r,k:"chinh_thuc"};
+  const kh=khoang(san,nganh);
+  if(kh) return {r:kh.pho,k:kh.min===kh.max?"chinh_thuc":"uoc_tinh",kh};
+  const md=CFG[san].macDinh;
+  return md!==null?{r:md,k:"mac_dinh"}:{r:null,k:"thieu"};
+}
+const NHAN={chinh_thuc:"theo bảng phí của sàn",uoc_tinh:"mức hay gặp của ngành",mac_dinh:"mức mặc định của sàn",shop_tu_nhap:"bạn tự nhập",thieu:"cần nhập"};
+
+function napDong(){
+  const san=S.san, nganh=$("nganh").value, sel=$("dong");
+  sel.textContent="";
+  sel.append(new Option(nganh==="khac"?"Loại hàng này chưa có trong bảng phí":"Chưa rõ, dùng mức hay gặp của ngành",""));
+  FEES.filter(d=>d.san===san&&d.nganh===nganh).sort((a,b)=>tenDong(a).localeCompare(tenDong(b),"vi")).forEach(d=>sel.append(new Option(tenDong(d)+" ("+pctTxt(d.r)+")",d.ma)));
+  sel.value=S.ma[san]&&FEES.some(d=>d.ma===S.ma[san]&&d.nganh===nganh)?S.ma[san]:"";
+  if(!sel.value) S.ma[san]=null;
+}
+function doc(){
+  const san=S.san, fb=san==="facebook", ps=phiSan();
+  return {san, gia: fb?(num("giaKhach")||num("giaChao")):num("giaBan"), km: fb?0:num("km"), giaVon:num("giaVon"), sl:Math.max(1,num("soLuong")||1),
+    r:ps.r??0, shipKhach: fb?0:num("shipKhach"), shipShop:num("shipShop"), a:dec("qcPct")/100, qcDon:num("qcDon"), cod: fb?num("cod"):0,
+    xtra: !fb&&$("xtra").checked, piship: san==="shopee"&&$("piship").checked, _ps:ps};
+}
+function line(l,v,cls){const d=el("div","ln"+(cls?" "+cls:""));d.append(el("span","l",l),el("span","dots"),el("span","v",fmt(v)));return d;}
+
+function render(){
+  const san=S.san, fb=san==="facebook";
+  document.querySelectorAll("[data-show]").forEach(e=>{e.hidden=!e.dataset.show.split(" ").includes(san);});
+  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.san===san)));
+  document.querySelectorAll("#nganhChips .chip").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===$("nganh").value)));
+  document.querySelectorAll(".pctrow").forEach(r=>{const v=dec(r.dataset.for);r.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.v)===v)));});
+  $("xtraLbl").textContent="Shop tham gia Voucher Xtra ("+(san==="tiktok"?"5%":"5,5%")+", tối đa 50.000đ mỗi sản phẩm)";
+  const d=doc(), ps=d._ps;
+  if(!fb){
+    if(document.activeElement!==$("tyLe")) $("tyLe").value=ps.r===null?"":String(Math.round(ps.r*1000)/10).replace(".",",");
+    $("tag").textContent=NHAN[ps.k]; $("tag").dataset.k=ps.k;
+  }
+  const kq=tinhLai(d), k=kq.k, out={d,kq,ps,san};
+  // Bảng từng khoản
+  const L=$("rcLines"); L.textContent="";
+  L.append(line(fb?(num("giaKhach")?"Giá khách trả":"Giá chào"):(d.km?"Giá sau khuyến mãi":"Giá bán")+(d.sl>1?" × "+d.sl:""),kq.dt));
+  [["Phí sàn"+(fb?"":" "+pctTxt(d.r)),k.phiSan,!fb],["Phí thanh toán 6%",k.phiThanhToan,!fb],["Phí theo đơn",k.phiTheoDon,!fb],["Voucher Xtra",k.voucherXtra,k.voucherXtra>0],["PiShip",k.piship,k.piship>0],["Quảng cáo",k.quangCao,k.quangCao>0],[fb?"Ship shop chịu, COD":"Ship shop chịu",k.giaoHang,k.giaoHang>0],["Thuế sàn khấu trừ 1,5%",k.thue,!fb],["Giá vốn",kq.von,true]]
+    .forEach(([l,v,show])=>{if(show)L.append(line(l,v,"minus"));});
+  L.append(line(kq.lai<0?"Lỗ mỗi đơn":"Lãi mỗi đơn",Math.abs(kq.lai),"total"));
+  // Thanh tiền đi đâu
+  const tot=Math.max(kq.dt,1), wv=Math.min(100,kq.von/tot*100), wp=Math.min(100-wv,kq.tong/tot*100), wl=Math.max(0,100-wv-wp);
+  const bs=$("bar").children; bs[0].style.width=wv+"%"; bs[1].style.width=wp+"%"; bs[2].style.width=(kq.lai>0?wl:0)+"%";
+  $("bar").setAttribute("aria-label","Trong "+fmt(kq.dt)+": giá vốn "+fmt(kq.von)+", phí và thuế "+fmt(kq.tong)+", lãi "+fmt(kq.lai));
+  $("lgVon").textContent="Giá vốn "+fmt(kq.von); $("lgPhi").textContent="Phí và thuế "+fmt(kq.tong); $("lgLai").textContent=(kq.lai<0?"Lỗ ":"Lãi ")+fmt(Math.abs(kq.lai));
+  // Câu trả lời chính
+  const say=$("say"), X=$("extra"); say.textContent=""; X.textContent="";
+  const mood=(key,text)=>{$("mood").dataset.k=key;$("mood").textContent=text;};
+  const lo=kq.lai<0; say.classList.toggle("neg",lo);
+  if(!fb){
+    say.append("Bán "+fmt(kq.B)+", bạn "+(lo?"lỗ ":"lãi "), el("b",null,fmt(Math.abs(kq.lai))), " mỗi đơn");
+    $("sub").textContent=lo?"Giá này chưa đủ bù phí và giá vốn.":"Bằng "+pctTxt(kq.pct)+" giá bán, sau khi trừ hết phí, thuế và giá vốn.";
+    if(lo) mood("lo","Đang lỗ"); else if(kq.pct<0.1) mood("mong","Lãi mỏng"); else mood("tot",kq.pct>=0.25?"Lãi tốt":"Lãi ổn");
+    const hv=giaChoLai(d,0), mm=dec("laiMM")/100, gm=giaChoLai(d,mm);
+    Object.assign(out,{hv,gm,mm,datMM:gm!==null&&kq.pct>=mm-1e-9});
+    const T=el("div","tries");
+    const thu=(lbl,g)=>{const r=el("div","try");const a=el("span");a.append(lbl+" ",el("b",null,fmt(g)));const b=el("button","btn small","Thử giá này");b.type="button";b.onclick=()=>{$("giaBan").value=(g+d.km).toLocaleString("vi-VN");render();};r.append(a,b);return r;};
+    if(hv!==null) T.append(thu("Hòa vốn ở giá",hv));
+    if(gm!==null) T.append(thu("Để lãi "+pctTxt(mm,0)+", bán",gm)); else T.append(el("p","note","Với các khoản phí này, không có mức giá nào đạt lãi "+pctTxt(mm,0)+"."));
+    X.append(T);
+    if(ps.r===null) X.append(el("p","note","Shopee chưa có mức phí cho loại hàng này. Mở “Thêm chi phí khác” và nhập phí sàn (%)."));
+    if(ps.k==="uoc_tinh"&&ps.kh){
+      out.lo=tinhLai({...d,r:ps.kh.max}).lai; out.hi=tinhLai({...d,r:ps.kh.min}).lai;
+      X.append(el("p","note","Đang tính theo mức phí hay gặp của ngành ("+pctTxt(ps.r)+"). Tùy sản phẩm, sàn thu từ "+pctTxt(ps.kh.min)+" đến "+pctTxt(ps.kh.max)+", nên lãi có thể từ "+fmt(out.lo)+" đến "+fmt(out.hi)+"."));
+    }
+    $("dockL").textContent=lo?"Lỗ mỗi đơn":"Lãi mỗi đơn";
+  }else{
+    const lm=dec("laiMin")/100, day=giaChoLai(d,lm), chao=num("giaChao"), khach=num("giaKhach");
+    Object.assign(out,{day,chao,khach,lm});
+    if(day===null){say.append("Không giữ được lãi "+pctTxt(lm,0)); $("sub").textContent="Chi phí đang quá cao so với mức lãi bạn muốn."; mood("lo","Cần xem lại");}
+    else if(!khach){say.append("Đừng bán dưới ",el("b",null,fmt(day))); $("sub").textContent="Đó là giá thấp nhất để bạn còn lãi "+pctTxt(lm,0)+". Nhập giá khách trả để biết nên trả lời thế nào."; mood("tot","Giá đáy của bạn");}
+    else{
+      const pa=phuongAn(khach,chao,day); out.pa=pa;
+      if(!pa.ds.includes(S.chon)) S.chon=pa.loai==="tra_gia_lai"?(pa.ds[1]??pa.ds[0]):pa.ds[pa.ds.length-1];
+      out.chon=S.chon;
+      const t={chot:["tot","Chốt được","Khách trả "+fmt(khach)+": ","bán được"],tra_gia_lai:["lai","Nên trả giá lại","Khách trả "+fmt(khach)+": ","nên trả giá lại"],tu_choi:["lo","Không nên bán giá này","Khách trả "+fmt(khach)+": ","thấp hơn giá đáy"]}[pa.loai];
+      mood(t[0],t[1]); say.classList.toggle("neg",pa.loai==="tu_choi"); say.append(t[2],el("b",null,t[3]));
+      $("sub").textContent=pa.loai==="tu_choi"?"Giá thấp nhất bạn nên bán là "+fmt(day)+" để còn lãi "+pctTxt(lm,0)+".":"Ở giá khách trả, bạn "+(lo?"lỗ ":"lãi ")+fmt(Math.abs(kq.lai))+" mỗi đơn. Giá đáy của bạn là "+fmt(day)+".";
+      if(pa.loai!=="chot"){
+        const O=el("div","opts"); O.setAttribute("role","group"); O.setAttribute("aria-label","Chọn giá để đề nghị với khách");
+        pa.ds.forEach(g=>{const b=el("button","opt");b.type="button";b.setAttribute("aria-pressed",String(g===S.chon));b.append(el("span",null,"Đề nghị "+fmt(g)),el("small",null,"lãi "+fmt(tinhLai({...d,gia:g}).lai)));b.onclick=()=>{S.chon=g;S.mau=true;render();};O.append(b);});
+        X.append(el("p","note","Chọn mức giá bạn muốn đề nghị, tin nhắn sẽ đổi theo:"),O);
+      }else X.append(el("p","note","Khi khách chốt, bước tiếp theo là gợi ý hãng ship rẻ. Bản thử này chưa nối với hãng vận chuyển."));
+    }
+    if(chao&&day!==null&&chao<day) X.append(el("p","note","Lưu ý: giá bạn đang chào thấp hơn giá đáy."));
+    $("dockL").textContent=khach?"Lãi ở giá khách trả":"Lãi ở giá chào";
+  }
+  $("dockV").textContent=fmt(kq.lai); $("dockV").classList.toggle("neg",lo);
+  S.last=out;
+  if(S.mau){$("msg").value=tinMau(out);}
+  else if(!S.cu){S.cu=true;setBadge("tpl","Bạn vừa đổi số. Bấm “Nhờ trợ lý viết” hoặc “Dùng tin mẫu” để tin nhắn cập nhật.");}
+  $("msgTitle").textContent=fb?"Tin nhắn trả lời khách":"Giải thích ngắn gọn";
+  $("msgHint").textContent=fb?"Chép rồi dán vào khung chat với khách. Bạn sửa lời tùy ý.":"Tóm tắt kết quả để bạn lưu lại hoặc gửi cho người làm cùng.";
+  return out;
+}
+
+function tinMau(o){
+  const {kq,san}=o;
+  if(san!=="facebook"){
+    let t="Bán "+fmt(kq.B)+" trên "+CFG[san].ten+", sau khi trừ "+fmt(kq.tong)+" các khoản phí và "+fmt(kq.von)+" giá vốn, "+(kq.lai<0?"bạn lỗ "+fmt(-kq.lai):"lãi ròng là "+fmt(kq.lai))+" mỗi đơn. ";
+    if(o.hv) t+="Giá hòa vốn là "+fmt(o.hv)+". ";
+    if(o.gm) t+=(o.datMM?"Giá này đã đạt mức lãi mong muốn.":"Muốn đạt mức lãi mong muốn thì cần bán từ "+fmt(o.gm)+".");
+    return t;
+  }
+  if(!o.pa) return "Nhập giá khách trả để soạn tin trả lời.";
+  if(o.pa.loai==="chot") return "Dạ được bạn ơi, shop chốt cho bạn giá "+fmt(o.khach)+" nhé. Bạn gửi shop địa chỉ và số điện thoại để shop lên đơn ạ.";
+  if(o.pa.loai==="tra_gia_lai") return o.chon===o.khach?"Dạ shop để bạn giá "+fmt(o.khach)+" nhé. Bạn gửi shop địa chỉ và số điện thoại để shop lên đơn ạ.":"Dạ shop cảm ơn bạn đã quan tâm. Giá "+fmt(o.khach)+" thì hơi sát quá ạ, shop để bạn "+fmt(o.chon)+" được không? Bạn lấy luôn thì shop lên đơn ngay nhé.";
+  return "Dạ giá "+fmt(o.khach)+" thì shop không bán được bạn ơi, mong bạn thông cảm. Mức tốt nhất shop để được cho bạn là "+fmt(o.chon)+" ạ.";
+}
+function soDuocDung(o){
+  const {d,kq}=o, t=[kq.B,kq.dt,kq.tong,kq.von,kq.lai,d.giaVon,d.gia,d.km,d.shipKhach,d.shipShop,kq.k.phiSan,kq.k.phiThanhToan,kq.k.phiTheoDon,kq.k.voucherXtra,kq.k.quangCao,kq.k.thue,o.hv,o.gm,o.day,o.chao,o.khach,o.lo,o.hi,...(o.pa?o.pa.ds:[])];
+  return {tien:t.filter(x=>typeof x==="number"&&isFinite(x)).map(Math.abs),pct:[d.r*100,kq.pct*100,(o.mm??0)*100,(o.lm??0)*100,6,1.5]};
+}
+function setBadge(k,text){const b=$("badge");b.dataset.k=k;b.textContent=text;}
+function datMau(o){S.mau=true;S.cu=false;$("msg").value=tinMau(o||render());setBadge("tpl","Tin mẫu. Các con số do công thức điền.");}
+function step(k,s){$("steps").classList.add("on");const li=document.querySelector('.steps li[data-k="'+k+'"]');if(li){if(s)li.dataset.s=s;else delete li.dataset.s;}}
+function resetSteps(){document.querySelectorAll(".steps li").forEach(li=>delete li.dataset.s);}
+const TAT=["not_granted","sampling_disabled","capability_disabled","not_declared"];
+function loiTxt(e){const c=e&&e.code;if(c==="rate_limited")return "Trợ lý đang bận, bạn thử lại sau ít phút.";if(TAT.includes(c))return "Trợ lý chưa được bật ở đây. Bạn điền tay vẫn tính được.";if(c==="session_expired")return "Bạn cần đăng nhập lại để dùng trợ lý.";if(c==="refused")return "Trợ lý không xử lý được nội dung này.";return "Trợ lý gặp trục trặc. Bạn thử lại hoặc điền tay.";}
+function tatAI(){S.sample=null;$("askBlock").hidden=true;$("noAI").hidden=false;$("writeBtn").hidden=true;}
+
+async function vietTin(){
+  const o=render();
+  if(!S.sample||(o.san==="facebook"&&!o.pa)){datMau(o);return;}
+  S.mau=false;S.cu=true;
+  const ok=soDuocDung(o), fb=o.san==="facebook";
+  let de;
+  if(fb){
+    de="Bạn viết tin nhắn trả lời khách thay cho một người bán hàng online ở Việt Nam, đang chat trên Facebook.\n"+
+       "Sản phẩm: "+(S.ten||"(không rõ)")+". Giá shop đang chào: "+fmt(o.chao)+". Khách trả: "+fmt(o.khach)+".\n"+
+       "Việc cần làm: "+({chot:"đồng ý chốt ở giá khách trả, xin địa chỉ và số điện thoại để lên đơn.",tra_gia_lai:(o.chon===o.khach?"đồng ý bán ở giá khách trả, xin địa chỉ và số điện thoại để lên đơn.":"cảm ơn, nói khéo là giá khách trả hơi thấp, rồi đề nghị lại đúng mức "+fmt(o.chon)+"."),tu_choi:"từ chối khéo giá khách trả và nói mức thấp nhất shop bán được là "+fmt(o.chon)+"."})[o.pa.loai]+"\n"+
+       "Quy tắc: viết 2 đến 4 câu, thân thiện, xưng “shop”, gọi khách là “bạn”. Chỉ dùng đúng các con số có trong đề bài này, viết đủ dạng như 220.000đ, không làm tròn, không tự tính số mới. Không nhắc giá vốn, lãi hay giá đáy. Chỉ trả về nội dung tin nhắn.";
+  }else{
+    de="Bạn giải thích kết quả tính lãi cho một người bán hàng online ở Việt Nam, bằng 3 đến 4 câu dễ hiểu, giọng thân thiện.\n"+
+       "Nơi bán: "+CFG[o.san].ten+". Sản phẩm: "+(S.ten||"(không rõ)")+".\n"+
+       "Giá bán sau khuyến mãi: "+fmt(o.kq.B)+". Giá vốn: "+fmt(o.kq.von)+". Tổng các khoản phí và thuế bị trừ: "+fmt(o.kq.tong)+" (trong đó phí sàn "+fmt(o.kq.k.phiSan)+", tỷ lệ "+pctTxt(o.d.r)+").\n"+
+       "Lãi ròng mỗi đơn: "+fmt(o.kq.lai)+", bằng "+pctTxt(o.kq.pct)+" giá bán. Giá hòa vốn: "+(o.hv?fmt(o.hv):"không có")+". "+(o.gm?"Giá để đạt lãi mong muốn "+pctTxt(o.mm,0)+": "+fmt(o.gm)+". ":"")+
+       (o.datMM?"Giá hiện tại đã đạt mức lãi mong muốn.":"Giá hiện tại chưa đạt mức lãi mong muốn.")+"\n"+
+       "Quy tắc: nói rõ nên giữ giá hay nên đổi giá. Chỉ dùng đúng các con số có trong đề bài này, viết đủ dạng như 300.000đ, không làm tròn, không tự tính số mới. Chỉ trả về lời giải thích.";
+  }
+  $("writeBtn").disabled=true; step("viet","run"); step("kiem",""); setBadge("tpl","Trợ lý đang viết…");
+  let nhac="";
+  try{
+    for(let lan=0; lan<3; lan++){
+      const r=await S.sample(de+nhac,{modelTier:"quick",cache:lan===0,onText:({text})=>{$("msg").value=text;}});
+      const text=r.text.trim(); $("msg").value=text; step("viet","ok"); step("kiem","run");
+      const kt=kiemTraSo(text,ok.tien,ok.pct);
+      if(kt.dat){step("kiem","ok");S.cu=false;setBadge("ok","Đã kiểm tra: các con số trong tin khớp với kết quả tính."+(lan?" Trợ lý đã viết lại "+lan+" lần.":""));return;}
+      nhac="\n\nBản trước dùng số không có trong đề bài: "+[...kt.saiTien.map(fmt),...kt.saiPct.map(x=>x+"%")].join(", ")+". Viết lại và chỉ dùng số trong đề bài.";
+      step("viet","run");
+    }
+    step("kiem","fail"); step("viet","fail"); datMau(o); setBadge("tpl","Trợ lý viết sai số quá 2 lần, nên mình dùng tin mẫu do công thức điền số.");
+  }catch(e){
+    step("viet","fail"); datMau(o); setBadge("bad",loiTxt(e)+" Đang dùng tin mẫu.");
+    if(TAT.includes(e&&e.code)) tatAI();
+  }finally{ if(S.sample) $("writeBtn").disabled=false; }
+}
+
+function dat(id,v){if(typeof v==="number"&&isFinite(v)&&v>=0)$(id).value=Math.round(v).toLocaleString("vi-VN");}
+async function hoi(){
+  const cau=$("ask").value.trim();
+  if(!cau){$("askNote").textContent="Bạn gõ câu hỏi hoặc dán tin nhắn của khách vào ô trên nhé.";$("ask").focus();return;}
+  resetSteps(); $("askBtn").disabled=true; $("askNote").textContent="Trợ lý đang đọc…"; step("hieu","run");
+  try{
+    const de="Đọc tin nhắn của một người bán hàng online ở Việt Nam và rút ra thông tin. Trả về DUY NHẤT một đối tượng JSON với các trường:\n"+
+      '{"san": "shopee" | "tiktok" | "facebook" | null, "ten_san_pham": chuỗi hoặc null, "nganh": "thoi_trang" | "van_phong_pham" | "sac_dep" | "khac" | null, "gia_von": số hoặc null, "gia_ban": số hoặc null, "khuyen_mai_shop": số hoặc null, "so_luong": số hoặc null, "ship_khach_tra": số hoặc null, "gia_chao": số hoặc null, "gia_khach_tra": số hoặc null, "lai_mong_muon_pct": số hoặc null, "thieu": mảng chuỗi}\n'+
+      "Quy tắc: tiền đổi ra đồng (150k = 150000, 1,5tr = 1500000). gia_ban là giá niêm yết định bán trên sàn; gia_chao và gia_khach_tra chỉ dùng khi thương lượng với khách (thường là Facebook, Zalo, nhắn tin). nganh: thoi_trang là quần áo nữ và nam; van_phong_pham là bút, vở, giấy, họa cụ, quà tặng giấy gói; sac_dep là mỹ phẩm, chăm sóc da, tóc, nước hoa; thứ khác là khac. Không đoán số: thông tin nào không có thì để null. thieu liệt kê bằng tiếng Việt, ngắn gọn, những thông tin còn thiếu để tính lãi (ít nhất cần giá vốn và giá bán hoặc giá khách trả).\n"+
+      "Nơi bán đang chọn trên màn hình: "+S.san+" (dùng khi tin nhắn không nói rõ).\n\nTin nhắn:\n"+cau.slice(0,3000);
+    const j=await S.sample.json(de,{modelTier:"quick"})||{};
+    step("hieu","ok");
+    if(["shopee","tiktok","facebook"].includes(j.san)) S.san=j.san;
+    S.ten=typeof j.ten_san_pham==="string"?j.ten_san_pham.slice(0,80):"";
+    dat("giaVon",j.gia_von); dat("soLuong",j.so_luong);
+    if(S.san==="facebook"){dat("giaChao",j.gia_chao??j.gia_ban); dat("giaKhach",j.gia_khach_tra); if(typeof j.lai_mong_muon_pct==="number")$("laiMin").value=String(j.lai_mong_muon_pct);}
+    else{dat("giaBan",j.gia_ban??j.gia_chao); dat("km",j.khuyen_mai_shop); dat("shipKhach",j.ship_khach_tra); if(typeof j.lai_mong_muon_pct==="number")$("laiMM").value=String(j.lai_mong_muon_pct);}
+    const ng=["thoi_trang","van_phong_pham","sac_dep","khac"].includes(j.nganh)?j.nganh:null;
+    if(ng&&S.san!=="facebook"){ $("nganh").value=ng; S.ma={shopee:null,tiktok:null}; S.tay={shopee:null,tiktok:null}; }
+    if(ng&&ng!=="khac"&&S.san!=="facebook"&&S.ten){
+      step("nganh","run");
+      const ds=(san)=>FEES.filter(d=>d.san===san&&d.nganh===ng).map(d=>d.ma+" | "+tenDong(d)).join("\n");
+      try{
+        const m=await S.sample.json("Chọn dòng ngành hàng khớp nhất với sản phẩm “"+S.ten+"” trong mỗi danh sách. Trả về DUY NHẤT JSON dạng {\"shopee\": mã hoặc null, \"tiktok\": mã hoặc null}. Chỉ chọn khi chắc sản phẩm thuộc dòng đó; không chắc thì null.\n\nDanh sách Shopee:\n"+ds("shopee")+"\n\nDanh sách TikTok Shop:\n"+ds("tiktok"),{modelTier:"quick"});
+        ["shopee","tiktok"].forEach(s=>{if(m&&typeof m[s]==="string"&&FEES.some(d=>d.ma===m[s]&&d.san===s&&d.nganh===ng))S.ma[s]=m[s];});
+        step("nganh",S.ma[S.san]?"ok":"fail");
+      }catch(e){step("nganh","fail");}
+    }else if(S.san==="facebook"){step("nganh","ok");}
+    S.chon=null; napDong(); render(); step("tinh","ok");
+    const th=Array.isArray(j.thieu)?j.thieu.filter(x=>typeof x==="string").slice(0,4):[];
+    $("askNote").textContent=th.length?"Mình còn thiếu: "+th.join("; ")+". Bạn điền vào ô bên dưới nhé.":"Xong rồi. Bạn xem kết quả, cần thì sửa lại các ô bên dưới.";
+    await vietTin();
+  }catch(e){
+    step("hieu","fail"); $("askNote").textContent=loiTxt(e);
+    if(TAT.includes(e&&e.code)) tatAI();
+  }finally{ if(S.sample) $("askBtn").disabled=false; }
+}
+
+// Gắn sự kiện
+[["Áo khoác trên Shopee","Mình bán áo khoác nữ trên Shopee, giá vốn 150k, định bán 300k, khách trả ship 20k. Lãi bao nhiêu?"],["Son môi trên TikTok","Son môi giá vốn 80k, bán 159k trên TikTok Shop. Muốn lãi 20% thì nên bán giá nào?"],["Khách trả giá trên Facebook","Khách nhắn trên Facebook: “áo khoác này 220k được không shop, mình lấy luôn”. Giá vốn 150k, mình đang chào 260k, muốn giữ lãi tối thiểu 20%."]]
+  .forEach(([t,c])=>{const b=el("button","chip eg",t);b.type="button";b.onclick=()=>{$("ask").value=c;$("ask").focus();};$("chips").append(b);});
+[["thoi_trang","Thời trang"],["van_phong_pham","Văn phòng phẩm"],["sac_dep","Sắc đẹp"],["khac","Loại khác"]].forEach(([v,t])=>{const b=el("button","chip",t);b.type="button";b.dataset.v=v;b.onclick=()=>{$("nganh").value=v;S.ma={shopee:null,tiktok:null};S.tay={shopee:null,tiktok:null};napDong();render();};$("nganhChips").append(b);});
+document.querySelectorAll(".pctrow").forEach(r=>{const inp=r.querySelector("input");[10,15,20,30].forEach(v=>{const b=el("button","chip",v+"%");b.type="button";b.dataset.v=v;b.onclick=()=>{inp.value=String(v);S.chon=null;render();};r.insertBefore(b,inp);});r.insertBefore(el("span","note","hoặc"),inp).style.margin="0";r.append(el("span","note","%")); r.lastChild.style.margin="0";});
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{S.san=b.dataset.san;S.chon=null;napDong();S.mau=true;datMau(render());});
+$("dong").onchange=()=>{S.ma[S.san]=$("dong").value||null;S.tay[S.san]=null;render();};
+$("tyLe").oninput=()=>{const v=parseFloat($("tyLe").value.replace(",","."));S.tay[S.san]=isFinite(v)&&v>=0&&v<100?v/100:null;render();};
+["giaBan","giaChao","giaVon","giaKhach","laiMin","km","laiMM","soLuong","shipKhach","shipShop","cod","qcPct","qcDon"].forEach(id=>$(id).addEventListener("input",()=>{if(id==="giaChao"||id==="giaKhach"||id==="laiMin")S.chon=null;render();}));
+TIEN.forEach(id=>$(id).addEventListener("blur",()=>{const v=docTien($(id).value);if($(id).value.trim()!=="")$(id).value=v.toLocaleString("vi-VN");}));
+["xtra","piship"].forEach(id=>$(id).addEventListener("change",render));
+$("dtBtn").onclick=()=>{const g=num("dtGia"),f=num("dtPhi");if(!(g>0)||f<0||f>=g){$("dtNote").textContent="Bạn nhập giá và phí sàn của một đơn đã giao nhé.";return;}const r=Math.round(f/g*1000)/1000;S.tay[S.san]=r;$("dtNote").textContent="Đang dùng "+pctTxt(r)+" theo đơn của shop.";render();};
+$("askBtn").onclick=hoi; $("writeBtn").onclick=vietTin; $("tplBtn").onclick=()=>datMau();
+$("msg").addEventListener("input",()=>{S.mau=false;S.cu=true;setBadge("tpl","Bạn đã sửa tin. Nhớ xem lại các con số trước khi gửi.");});
+$("copyBtn").onclick=async()=>{const t=$("msg");try{await navigator.clipboard.writeText(t.value);setBadge("ok","Đã chép. Bạn dán vào khung chat là xong.");}catch(e){t.focus();t.select();try{document.execCommand("copy");setBadge("ok","Đã chép. Bạn dán vào khung chat là xong.");}catch(_){setBadge("tpl","Tin đã được bôi đen, bạn bấm Ctrl+C để chép.");}}};
+if(window.matchMedia("(max-width:900px)").matches) $("linesBox").open=false;
+
+napDong(); datMau(render());
+$("askBtn").disabled=true; $("writeBtn").disabled=true; $("askNote").textContent="Đang gọi trợ lý…";
+const cl=window.claude&&typeof window.claude.use==="function"?window.claude.use("sample"):Promise.resolve(null);
+cl.then(s=>{ if(s){S.sample=s;$("askBtn").disabled=false;$("writeBtn").disabled=false;$("askNote").textContent="";} else tatAI(); }).catch(tatAI);
+})();
+</script>
+</body>
+</html>

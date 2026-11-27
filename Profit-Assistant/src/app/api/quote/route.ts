@@ -1,0 +1,185 @@
+import { z } from "zod";
+import { calculateOrder, OrderCalculationInputSchema } from "@/lib/calc/order";
+import { getGemini, getGeminiModel } from "@/lib/ai/gemini";
+import { findUnverifiedNumbers } from "@/lib/agents/verifier";
+import { errorResponse } from "@/lib/http";
+import { getServerEnv } from "@/lib/env";
+
+export const maxDuration = 60;
+
+const CategorySchema = z.enum(["thoi_trang", "van_phong_pham", "sac_dep", "khac"]);
+const ExtractedFieldsSchema = z.object({
+  platform: z.enum(["shopee", "tiktok", "facebook"]).nullable(),
+  category: CategorySchema.nullable(),
+  unitPrice: z.number().nonnegative().nullable(),
+  customerOffer: z.number().nonnegative().nullable(),
+  unitCost: z.number().nonnegative().nullable(),
+  quantity: z.number().int().positive().nullable(),
+  shopDiscount: z.number().nonnegative().nullable(),
+  targetMargin: z.number().min(0).max(0.8).nullable(),
+  productName: z.string().max(120).nullable(),
+});
+
+const QuoteActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("calculate"), params: OrderCalculationInputSchema }),
+  z.object({ action: z.literal("extract"), message: z.string().trim().min(1).max(3000) }),
+  z.object({
+    action: z.literal("draft"),
+    params: OrderCalculationInputSchema,
+    productName: z.string().max(120).optional(),
+  }),
+]);
+
+const extractionResponseSchema = {
+  type: "OBJECT",
+  properties: {
+    platform: { type: "STRING", enum: ["shopee", "tiktok", "facebook"], nullable: true },
+    category: {
+      type: "STRING",
+      enum: ["thoi_trang", "van_phong_pham", "sac_dep", "khac"],
+      nullable: true,
+    },
+    unitPrice: { type: "NUMBER", nullable: true },
+    customerOffer: { type: "NUMBER", nullable: true },
+    unitCost: { type: "NUMBER", nullable: true },
+    quantity: { type: "INTEGER", nullable: true },
+    shopDiscount: { type: "NUMBER", nullable: true },
+    targetMargin: { type: "NUMBER", nullable: true },
+    productName: { type: "STRING", nullable: true },
+  },
+  required: [
+    "platform",
+    "category",
+    "unitPrice",
+    "customerOffer",
+    "unitCost",
+    "quantity",
+    "shopDiscount",
+    "targetMargin",
+    "productName",
+  ],
+};
+
+export async function POST(request: Request): Promise<Response> {
+  try {
+    const action = QuoteActionSchema.parse(await request.json());
+
+    if (action.action === "calculate") {
+      return Response.json({ result: calculateOrder(action.params) });
+    }
+
+    if (action.action === "extract") {
+      if (!getServerEnv().GEMINI_API_KEY) {
+        return Response.json(
+          { error: "Chưa cấu hình Gemini. Bạn vẫn có thể điền thông số và tính bằng công thức." },
+          { status: 503 },
+        );
+      }
+
+      const response = await getGemini().models.generateContent({
+        model: getGeminiModel(),
+        contents: [
+          "Đọc tin nhắn của người bán hàng online tại Việt Nam và trích thông số đơn hàng.",
+          "Không tự đoán. Không có dữ liệu thì trả null. Quy đổi 150k thành 150000 đồng, 1,5 triệu thành 1500000 đồng.",
+          "Với Facebook, unitPrice là giá shop đang chào và customerOffer là giá khách trả; với sàn thì customerOffer là null.",
+          "targetMargin là tỷ lệ thập phân: 20% trả về 0.2. Nếu không nói nền tảng thì platform là null.",
+          "category chọn thoi_trang, van_phong_pham, sac_dep, khac hoặc null.",
+          `Tin nhắn:\n${action.message}`,
+        ].join("\n\n"),
+        config: {
+          responseMimeType: "application/json",
+          responseJsonSchema: extractionResponseSchema,
+          temperature: 0.1,
+        },
+      });
+
+      const parsed = ExtractedFieldsSchema.parse(JSON.parse(response.text ?? "{}"));
+      return Response.json({ fields: parsed });
+    }
+
+    const result = calculateOrder(action.params);
+    const fallback = buildFallbackMessage(action.params, result, action.productName ?? "sản phẩm");
+    if (!getServerEnv().GEMINI_API_KEY) {
+      return Response.json({ message: fallback, source: "template" });
+    }
+
+    const prompt = [
+      "Viết một tin nhắn tư vấn ngắn bằng tiếng Việt cho chủ shop.",
+      "Chỉ được nhắc các con số đúng nguyên văn từ dữ liệu bên dưới; không tính thêm số và không bịa biểu phí.",
+      "Không tư vấn thuế. Nói rõ đây là ước tính theo giả định đã nhập. Tối đa 3 câu.",
+      `Sản phẩm: ${action.productName || "chưa rõ"}`,
+      `Giá sau khuyến mãi mỗi sản phẩm: ${result.salePricePerUnit} đồng`,
+      `Giá shop đang chào: ${action.params.unitPrice} đồng`,
+      `Giá khách trả: ${action.params.customerOffer || "không có"} đồng`,
+      `Giá vốn mỗi sản phẩm: ${action.params.unitCost} đồng`,
+      `Số lượng: ${action.params.quantity}`,
+      `Lãi ròng mỗi sản phẩm: ${Math.round(result.unitProfit)} đồng`,
+      `Tổng lãi ròng đơn hàng: ${Math.round(result.totalProfit)} đồng`,
+      `Biên lãi ròng: ${(result.margin * 100).toFixed(1)}%`,
+      `Giá hòa vốn sau khuyến mãi mỗi sản phẩm: ${result.breakEvenPrice ?? "không xác định"} đồng`,
+      `Giá niêm yết mục tiêu: ${result.targetPrice ?? "không xác định"} đồng`,
+      `Biên lãi mục tiêu: ${(action.params.targetMargin * 100).toFixed(0)}%`,
+    ].join("\n");
+
+    try {
+      const response = await getGemini().models.generateContent({
+        model: getGeminiModel(),
+        contents: prompt,
+        config: { temperature: 0.3 },
+      });
+      const message = response.text?.trim();
+      const allowed = {
+        amounts: [
+          action.params.unitPrice,
+          action.params.customerOffer,
+          action.params.unitCost,
+          action.params.shopDiscount,
+          action.params.quantity,
+          result.salePricePerUnit,
+          result.revenue,
+          result.cost,
+          result.totalDeductions,
+          Math.round(result.unitProfit),
+          Math.round(result.totalProfit),
+          result.breakEvenPrice ?? 0,
+          result.targetPrice ?? 0,
+        ],
+        rates: [
+          action.params.platformFeeRate,
+          action.params.transactionRate,
+          action.params.taxRate,
+          action.params.adRate,
+          action.params.targetMargin,
+          result.margin,
+        ],
+      };
+      if (message && findUnverifiedNumbers(message, allowed).length === 0) {
+        return Response.json({ message, source: "gemini" });
+      }
+    } catch (error) {
+      console.error("Không tạo được tin nhắn bằng Gemini, dùng mẫu cục bộ:", error);
+    }
+
+    return Response.json({ message: fallback, source: "template" });
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return Response.json({ error: "Nội dung gửi lên không phải JSON hợp lệ." }, { status: 400 });
+    }
+    if (error instanceof RangeError) {
+      return Response.json({ error: error.message }, { status: 400 });
+    }
+    return errorResponse(error);
+  }
+}
+
+function buildFallbackMessage(
+  params: z.infer<typeof OrderCalculationInputSchema>,
+  result: ReturnType<typeof calculateOrder>,
+  productName: string,
+): string {
+  const money = (value: number | null) => (value === null ? "chưa xác định" : `${Math.round(value).toLocaleString("vi-VN")}đ`);
+  const targetPrice = result.targetPrice === null
+    ? "Chưa có mức giá phù hợp với biên lãi mục tiêu đã chọn."
+    : `Nếu muốn đạt lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${money(result.targetPrice)}.`;
+  return `Với ${productName}, giá sau khuyến mãi ${money(result.salePricePerUnit)} mỗi sản phẩm đang cho lãi khoảng ${money(Math.round(result.unitProfit))}/sản phẩm, tổng đơn khoảng ${money(Math.round(result.totalProfit))}. Giá hòa vốn sau khuyến mãi ước tính ${money(result.breakEvenPrice)} mỗi sản phẩm. ${targetPrice} Đây là ước tính theo biểu phí và chi phí bạn đã chọn.`;
+}

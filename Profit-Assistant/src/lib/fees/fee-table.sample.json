@@ -1,0 +1,9 @@
+[
+  { "platform": "shopee", "category": "fashion", "commissionRate": 0.165, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-05-23", "sourceUrl": "https://banhang.shopee.vn/edu/article/2139" },
+  { "platform": "shopee", "category": "office_supplies", "commissionRate": 0.13, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-05-23", "sourceUrl": "https://banhang.shopee.vn/edu/article/2139" },
+  { "platform": "shopee", "category": "beauty", "commissionRate": 0.17, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-05-23", "sourceUrl": "https://banhang.shopee.vn/edu/article/2139" },
+  { "platform": "tiktok", "category": "fashion", "commissionRate": 0.15, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-07-03", "sourceUrl": "https://seller-vn.tiktok.com/university/essay?knowledge_id=3396736626312961" },
+  { "platform": "tiktok", "category": "office_supplies", "commissionRate": 0.12, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-07-03", "sourceUrl": "https://seller-vn.tiktok.com/university/essay?knowledge_id=3396736626312961" },
+  { "platform": "tiktok", "category": "beauty", "commissionRate": 0.155, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-07-03", "sourceUrl": "https://seller-vn.tiktok.com/university/essay?knowledge_id=3396736626312961" },
+  { "platform": "tiktok", "category": "other", "commissionRate": 0.14, "transactionRate": 0.06, "otherRate": 0, "updatedAt": "2026-07-03", "sourceUrl": "https://seller-vn.tiktok.com/university/essay?knowledge_id=3396736626312961" }
+]

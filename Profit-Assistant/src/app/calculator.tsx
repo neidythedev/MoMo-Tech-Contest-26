@@ -1,0 +1,718 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type feeCatalogData from "@/lib/fees/fee-catalog.json";
+import {
+  calculateOrder,
+  getRepresentativeRate,
+  type OrderCalculation,
+  type OrderCalculationInput,
+} from "@/lib/calc/order";
+
+type FeeCatalogRow = (typeof feeCatalogData)[number];
+type Platform = OrderCalculationInput["platform"];
+type Category = OrderCalculationInput["category"];
+type FeeIndustryRow = {
+  platform: "shopee" | "tiktok";
+  category: string;
+  commissionRate: number;
+  transactionRate: number;
+  otherRate: number;
+  updatedAt: string;
+  sourceUrl: string;
+};
+
+type Props = { feeCatalog: FeeCatalogRow[] };
+
+const categoryLabels: Record<Category, string> = {
+  thoi_trang: "Thời trang",
+  van_phong_pham: "Văn phòng phẩm",
+  sac_dep: "Sắc đẹp",
+  khac: "Ngành khác",
+};
+
+const sourceLinks: Record<"shopee" | "tiktok", string> = {
+  shopee: "https://banhang.shopee.vn/edu/article/2139",
+  tiktok: "https://seller-vn.tiktok.com/university/essay?knowledge_id=3396736626312961",
+};
+
+const initialParams: OrderCalculationInput = {
+  platform: "shopee",
+  category: "thoi_trang",
+  unitPrice: 300_000,
+  customerOffer: 0,
+  unitCost: 150_000,
+  quantity: 1,
+  shopDiscount: 0,
+  platformFeeRate: 0.165,
+  transactionRate: 0.06,
+  taxRate: 0.015,
+  orderFee: 3_000,
+  customerShipping: 20_000,
+  shopShipping: 0,
+  codFee: 0,
+  adRate: 0,
+  adPerOrder: 0,
+  voucherXtra: false,
+  piShip: false,
+  targetMargin: 0.2,
+};
+
+const currency = (amount: number | null | undefined) =>
+  amount === null || amount === undefined
+    ? "Chưa xác định"
+    : `${Math.round(amount).toLocaleString("vi-VN")}đ`;
+
+function getRateFromCatalog(rows: FeeCatalogRow[], platform: Platform, category: Category) {
+  const matches = rows.filter((row) => row.platform === platform && row.category === category);
+  if (matches.length === 0 && platform === "tiktok" && category === "khac") return 0.14;
+  return getRepresentativeRate(matches.map((row) => row.rate));
+}
+
+function formatPercent(rate: number) {
+  return `${(rate * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
+}
+
+function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
+  return `Với giá sau khuyến mãi ${currency(result.salePricePerUnit)} mỗi sản phẩm, shop còn lãi khoảng ${currency(Math.round(result.unitProfit))}/sản phẩm. Giá hòa vốn ước tính ${currency(result.breakEvenPrice)}. Để đạt biên lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${currency(result.targetPrice)}. Mức này được tính theo giả định phí và chi phí bạn đang chọn.`;
+}
+
+function NumericField({
+  label,
+  value,
+  suffix,
+  hint,
+  onChange,
+  min = 0,
+  step = 1000,
+}: {
+  label: string;
+  value: number;
+  suffix?: string;
+  hint?: string;
+  onChange: (value: number) => void;
+  min?: number;
+  step?: number;
+}) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <span className="input-wrap">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={min}
+          step={step}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value) || 0)}
+        />
+        {suffix && <span className="input-suffix">{suffix}</span>}
+      </span>
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+function RateField({
+  label,
+  value,
+  hint,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  hint?: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <span className="input-wrap">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={90}
+          step={0.1}
+          value={Number((value * 100).toFixed(3))}
+          onChange={(event) => onChange((Number(event.target.value) || 0) / 100)}
+        />
+        <span className="input-suffix">%</span>
+      </span>
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+export default function Calculator({ feeCatalog }: Props) {
+  const initialFee = feeCatalog.find((row) => row.id === "sp-0577");
+  const [params, setParams] = useState({
+    ...initialParams,
+    platformFeeRate: initialFee?.rate ?? initialParams.platformFeeRate,
+  });
+  const [productName, setProductName] = useState("Áo khoác nữ");
+  const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
+  const [feeSearch, setFeeSearch] = useState("");
+  const [ask, setAsk] = useState("");
+  const [draftOverride, setDraftOverride] = useState<string | null>(null);
+  const [statusText, setStatusText] = useState("");
+  const [statusTone, setStatusTone] = useState<"neutral" | "success" | "error">("neutral");
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [storageMode, setStorageMode] = useState<"local-json" | "supabase">("local-json");
+  const [industryRates, setIndustryRates] = useState<FeeIndustryRow[]>([]);
+  const [isWorking, setIsWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const userEditedRef = useRef(false);
+
+  const matchingFees = useMemo(
+    () => feeCatalog.filter((row) => row.platform === params.platform && row.category === params.category),
+    [feeCatalog, params.platform, params.category],
+  );
+  const visibleFees = useMemo(() => {
+    const query = feeSearch.trim().toLocaleLowerCase("vi");
+    const sorted = [...matchingFees].sort((a, b) =>
+      [a.level1, a.level2, a.level3].filter(Boolean).join(" ").localeCompare(
+        [b.level1, b.level2, b.level3].filter(Boolean).join(" "),
+        "vi",
+      ),
+    );
+    if (!query) return sorted.slice(0, 150);
+    return sorted
+      .filter((row) => `${row.level1} ${row.level2} ${row.level3}`.toLocaleLowerCase("vi").includes(query))
+      .slice(0, 150);
+  }, [feeSearch, matchingFees]);
+
+  const selectedFee = matchingFees.find((row) => row.id === selectedFeeId);
+  const feeOptions = selectedFee && !visibleFees.some((row) => row.id === selectedFee.id)
+    ? [selectedFee, ...visibleFees]
+    : visibleFees;
+  const representativeRate = getRateFromCatalog(feeCatalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
+  const activeIndustryFee = industryRates.find(
+    (row) => row.platform === params.platform && row.category === categorySlug(params.category),
+  );
+  function getDefaultFee(platform: Platform, category: Category) {
+    if (platform === "facebook") return { rate: 0, transactionRate: 0 };
+    const databaseRow = industryRates.find(
+      (row) => row.platform === platform && row.category === categorySlug(category),
+    );
+    return {
+      rate: databaseRow
+        ? databaseRow.commissionRate + databaseRow.otherRate
+        : getRateFromCatalog(feeCatalog, platform, category),
+      transactionRate: databaseRow?.transactionRate ?? 0.06,
+    };
+  }
+  const result = useMemo(() => {
+    try {
+      return calculateOrder(params);
+    } catch {
+      return null;
+    }
+  }, [params]);
+
+  useEffect(() => {
+    let mounted = true;
+    fetch("/api/fees")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Không đọc được dữ liệu phí.");
+        return (await response.json()) as {
+          aiAvailable: boolean;
+          storage: "local-json" | "supabase";
+          industryRates: FeeIndustryRow[];
+        };
+      })
+      .then((data) => {
+        if (!mounted) return;
+        setAiAvailable(data.aiAvailable);
+        setStorageMode(data.storage);
+        setIndustryRates(data.industryRates);
+        const dbRate = data.industryRates.find(
+          (row) => row.platform === params.platform && row.category === categorySlug(params.category),
+        );
+        if (data.storage === "supabase" && dbRate && !userEditedRef.current) {
+          setParams((current) => ({
+            ...current,
+            platformFeeRate: dbRate.commissionRate + dbRate.otherRate,
+            transactionRate: dbRate.transactionRate,
+          }));
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setAiAvailable(false);
+          setStorageMode("local-json");
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  function updateParams(patch: Partial<OrderCalculationInput>) {
+    userEditedRef.current = true;
+    setParams((current) => ({ ...current, ...patch }));
+    setDraftOverride(null);
+    setCopied(false);
+  }
+
+  function changePlatform(platform: Platform) {
+    const category = params.category;
+    const defaultFee = getDefaultFee(platform, category);
+    updateParams({
+      platform,
+      customerOffer: 0,
+      platformFeeRate: defaultFee.rate,
+      transactionRate: defaultFee.transactionRate,
+      taxRate: platform === "facebook" ? 0 : 0.015,
+      orderFee: platform === "facebook" ? 0 : 3_000,
+      voucherXtra: false,
+      piShip: false,
+    });
+    setSelectedFeeId("");
+  }
+
+  function changeCategory(category: Category) {
+    const defaultFee = getDefaultFee(params.platform, category);
+    updateParams({ category, platformFeeRate: defaultFee.rate, transactionRate: defaultFee.transactionRate });
+    setSelectedFeeId("");
+    setFeeSearch("");
+  }
+
+  function applyExample(kind: "shopee" | "tiktok" | "facebook") {
+    const examplePrice = kind === "shopee" ? 300_000 : kind === "tiktok" ? 159_000 : 260_000;
+    const exampleCost = kind === "tiktok" ? 80_000 : 150_000;
+    const exampleFee = kind === "shopee"
+      ? feeCatalog.find((row) => row.id === "sp-0577")
+      : kind === "tiktok"
+        ? feeCatalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
+        : undefined;
+    const base = {
+      ...initialParams,
+      platform: kind,
+      unitPrice: examplePrice,
+      customerOffer: kind === "facebook" ? 220_000 : 0,
+      unitCost: exampleCost,
+      quantity: 1,
+      customerShipping: kind === "facebook" ? 0 : 20_000,
+      shopShipping: 0,
+      codFee: kind === "facebook" ? 5_000 : 0,
+      adPerOrder: kind === "facebook" ? 10_000 : 0,
+      transactionRate: kind === "facebook" ? 0 : 0.06,
+      taxRate: kind === "facebook" ? 0 : 0.015,
+      orderFee: kind === "facebook" ? 0 : 3_000,
+      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(feeCatalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
+      category: kind === "tiktok" ? "sac_dep" : "thoi_trang",
+    } satisfies OrderCalculationInput;
+    setParams(base);
+    setProductName(kind === "facebook" ? "áo khoác" : kind === "tiktok" ? "son môi" : "áo khoác nữ");
+    setSelectedFeeId(exampleFee?.id ?? "");
+    setAsk(
+        kind === "facebook"
+        ? "Khách trả 220k cho áo khoác mình đang chào 260k. Giá vốn 150k, COD 5k, quảng cáo 10k/đơn."
+        : kind === "tiktok"
+          ? "Son môi giá vốn 80k, bán 159k trên TikTok Shop. Muốn lãi 20% thì nên bán giá nào?"
+          : "Mình bán áo khoác nữ trên Shopee, giá vốn 150k, định bán 300k. Lãi bao nhiêu?",
+    );
+    setDraftOverride(null);
+    setStatusText("Đã nạp tình huống mẫu. Bạn có thể sửa mọi thông số.");
+    setStatusTone("success");
+  }
+
+  async function calculateOnServer() {
+    if (!result) return;
+    setIsWorking(true);
+    setStatusText("Đang tính lại bằng API...");
+    setStatusTone("neutral");
+    try {
+      const response = await fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "calculate", params }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Không tính được đơn hàng.");
+      setStatusText("Đã tính bằng công thức trên máy chủ. Các ô vẫn tính lại tức thì khi bạn sửa.");
+      setStatusTone("success");
+    } catch (error) {
+      setStatusText(error instanceof Error ? error.message : "Không kết nối được máy chủ.");
+      setStatusTone("error");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function extractFromMessage() {
+    if (!ask.trim()) {
+      setStatusText("Hãy nhập câu hỏi hoặc dán tin nhắn khách trước nhé.");
+      setStatusTone("error");
+      return;
+    }
+    if (!aiAvailable) {
+      setStatusText("Chưa có GEMINI_API_KEY. Bạn vẫn dùng được toàn bộ phần tính tay bên dưới.");
+      setStatusTone("neutral");
+      return;
+    }
+    setIsWorking(true);
+    setStatusText("AI đang đọc tin nhắn...");
+    setStatusTone("neutral");
+    try {
+      const response = await fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "extract", message: ask }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Không phân tích được tin nhắn.");
+      const fields = data.fields as {
+        platform?: Platform | null;
+        category?: Category | null;
+        unitPrice?: number | null;
+        customerOffer?: number | null;
+        unitCost?: number | null;
+        quantity?: number | null;
+        shopDiscount?: number | null;
+        targetMargin?: number | null;
+        productName?: string | null;
+      };
+      const nextPlatform = fields.platform ?? params.platform;
+      const nextCategory = fields.category ?? params.category;
+      const defaultFee = getDefaultFee(nextPlatform, nextCategory);
+      updateParams({
+        platform: nextPlatform,
+        category: nextCategory,
+        platformFeeRate: defaultFee.rate,
+        unitPrice: fields.unitPrice ?? params.unitPrice,
+        customerOffer: fields.customerOffer ?? params.customerOffer,
+        unitCost: fields.unitCost ?? params.unitCost,
+        quantity: fields.quantity ?? params.quantity,
+        shopDiscount: fields.shopDiscount ?? params.shopDiscount,
+        targetMargin: fields.targetMargin ?? params.targetMargin,
+        transactionRate: defaultFee.transactionRate,
+        taxRate: nextPlatform === "facebook" ? 0 : 0.015,
+        orderFee: nextPlatform === "facebook" ? 0 : 3_000,
+      });
+      setProductName(fields.productName || "sản phẩm");
+      setSelectedFeeId("");
+      setStatusText("Đã điền thông tin AI tìm được. Hãy rà lại các ô, nhất là giá vốn và phí.");
+      setStatusTone("success");
+    } catch (error) {
+      setStatusText(error instanceof Error ? error.message : "AI gặp lỗi. Bạn có thể điền tay.");
+      setStatusTone("error");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function writeMessage() {
+    if (!result) return;
+    if (!aiAvailable) {
+      setDraftOverride(makeTemplate(params, result));
+      setStatusText("Đã soạn tin nhắn mẫu bằng số liệu từ công thức (không cần API key).");
+      setStatusTone("success");
+      return;
+    }
+    setIsWorking(true);
+    setStatusText("Đang soạn tin nhắn...");
+    setStatusTone("neutral");
+    try {
+      const response = await fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "draft", params, productName }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Không soạn được tin nhắn.");
+      setDraftOverride(data.message as string);
+      setStatusText(data.source === "gemini"
+        ? "Gemini đã soạn lời; hệ thống đối chiếu lại con số với kết quả công thức."
+        : "Đã dùng mẫu an toàn vì AI không trả nội dung hợp lệ.");
+      setStatusTone("success");
+    } catch (error) {
+      setDraftOverride(makeTemplate(params, result));
+      setStatusText(error instanceof Error ? error.message : "Đã chuyển sang tin nhắn mẫu.");
+      setStatusTone("error");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function copyMessage() {
+    const message = draftOverride ?? (result ? makeTemplate(params, result) : "");
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopied(true);
+      setStatusText("Đã chép tin nhắn vào clipboard.");
+      setStatusTone("success");
+    } catch {
+      setStatusText("Trình duyệt chưa cho phép clipboard. Chọn nội dung tin nhắn rồi nhấn Ctrl+C.");
+      setStatusTone("error");
+    }
+  }
+
+  const messageValue = draftOverride ?? (result ? makeTemplate(params, result) : "");
+  const activeSource = params.platform === "facebook"
+    ? null
+    : selectedFee?.sourceUrl ?? sourceLinks[params.platform];
+  const feeDate = selectedFee?.effectiveFrom ?? (params.platform === "shopee" ? "2026-05-23" : "2026-07-03");
+  const revenueWidth = result?.revenue ? Math.min(100, Math.max(0, result.cost / result.revenue * 100)) : 0;
+  const deductionsWidth = result?.revenue
+    ? Math.min(100 - revenueWidth, Math.max(0, result.totalDeductions / result.revenue * 100))
+    : 0;
+  const profitWidth = result?.revenue ? Math.max(0, 100 - revenueWidth - deductionsWidth) : 0;
+  const facebookPriceAdvice = params.platform === "facebook" && params.customerOffer > 0 && result
+    ? params.customerOffer >= params.unitPrice
+      ? "Giá khách trả đã chạm hoặc vượt giá shop đang chào; shop có thể cân nhắc chốt."
+      : params.customerOffer >= (result.targetPrice ?? result.breakEvenPrice ?? Number.POSITIVE_INFINITY)
+        ? "Giá khách trả cao hơn giá đáy theo mục tiêu; shop có thể trả giá lại quanh mức này."
+        : "Giá khách trả thấp hơn giá đáy; cân nhắc từ chối hoặc đề nghị lại mức cao hơn."
+    : null;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#top" aria-label="Tính lãi thật, về đầu trang">
+          <span className="brand-mark" aria-hidden="true">₫</span>
+          <span className="brand-name">tính lãi <b>thật</b></span>
+        </a>
+        <div className="topbar-right">
+          <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
+            <span className="status-dot" />
+            {storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}
+          </span>
+          <span className={`ai-pill ${aiAvailable ? "ai-on" : ""}`}>
+            <span className="ai-spark">✦</span>
+            {aiAvailable ? "Trợ lý AI sẵn sàng" : "Công thức đang hoạt động"}
+          </span>
+        </div>
+      </header>
+
+      <main id="top" className="page-wrap">
+        <div className="hero-copy">
+          <p className="eyebrow">MOMO TECHDAY 2026 <span>•</span> TRỢ LÝ BÁN HÀNG</p>
+          <h1>Chốt đơn sáng suốt,<br /><em>lãi thật trong tay.</em></h1>
+          <p className="hero-description">
+            Tính đủ phí trước khi chốt. Biết giá hòa vốn và chọn cách trả lời khách tự tin hơn.
+          </p>
+        </div>
+
+        <div className="workspace-grid">
+          <div className="left-column">
+            <section className="card platform-card">
+              <div className="section-heading">
+                <span className="section-number">01</span>
+                <div><h2>Bạn đang bán ở đâu?</h2><p>Chọn kênh để áp dụng đúng khoản phí.</p></div>
+              </div>
+              <div className="platform-tabs" role="group" aria-label="Chọn nền tảng bán hàng">
+                {(["shopee", "tiktok", "facebook"] as const).map((platform) => (
+                  <button
+                    key={platform}
+                    type="button"
+                    className={params.platform === platform ? "platform-tab active" : "platform-tab"}
+                    aria-pressed={params.platform === platform}
+                    onClick={() => changePlatform(platform)}
+                  >
+                    <span className={`platform-icon ${platform}`}>
+                      {platform === "shopee" ? "S" : platform === "tiktok" ? "♪" : "f"}
+                    </span>
+                    <span>{platform === "shopee" ? "Shopee" : platform === "tiktok" ? "TikTok Shop" : "Facebook"}</span>
+                    <small>{platform === "facebook" ? "Khách trả giá" : "Giá niêm yết"}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="card assistant-card">
+              <div className="section-heading">
+                <span className="section-number">02</span>
+                <div><h2>Kể cho trợ lý nghe</h2><p>Dán tin nhắn khách hoặc mô tả đơn hàng.</p></div>
+                <span className="heading-spark" aria-hidden="true">✳</span>
+              </div>
+              <textarea
+                className="ask-input"
+                value={ask}
+                onChange={(event) => setAsk(event.target.value)}
+                placeholder="Ví dụ: Áo khoác nữ giá vốn 150k, mình định bán 300k trên Shopee..."
+                aria-label="Câu hỏi hoặc tin nhắn của khách"
+                maxLength={3000}
+              />
+              <div className="example-list">
+                <button type="button" onClick={() => applyExample("shopee")}>Áo khoác trên Shopee <span>↗</span></button>
+                <button type="button" onClick={() => applyExample("tiktok")}>Son môi trên TikTok <span>↗</span></button>
+                <button type="button" onClick={() => applyExample("facebook")}>Khách trả giá <span>↗</span></button>
+              </div>
+              <div className="assistant-actions">
+                <button className="button button-primary" type="button" onClick={extractFromMessage} disabled={isWorking}>
+                  <span>✦</span>{aiAvailable ? "Để AI điền thông tin" : "Phân tích tin nhắn"}
+                </button>
+                <span className={`inline-status ${statusTone}`} role="status">{statusText || (aiAvailable ? "AI sẽ gợi ý, bạn luôn được quyền sửa." : "Chưa cần API key — hãy nhập thông số bên dưới.")}</span>
+              </div>
+              <div className="agent-steps" aria-label="Quy trình xử lý">
+                <span className={aiAvailable ? "step-done" : "step-active"}><i>1</i> Hiểu đơn hàng</span>
+                <b>→</b><span><i>2</i> Tính bằng công thức</span>
+                <b>→</b><span><i>3</i> Soạn câu trả lời</span>
+              </div>
+            </section>
+
+            <section className="card inputs-card">
+              <div className="section-heading">
+                <span className="section-number">03</span>
+                <div><h2>Thông tin đơn hàng</h2><p>Sửa thông số nào, kết quả cập nhật ngay.</p></div>
+              </div>
+
+              <div className="input-grid">
+                <label className="field">
+                  <span className="field-label">Tên sản phẩm <span className="optional">không bắt buộc</span></span>
+                  <input className="text-control" value={productName} onChange={(event) => { setProductName(event.target.value); setDraftOverride(null); }} placeholder="Ví dụ: Áo khoác nữ" />
+                </label>
+                <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" onChange={(unitPrice) => updateParams({ unitPrice })} />
+                <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" hint="Gồm giá nhập và đóng gói." onChange={(unitCost) => updateParams({ unitCost })} />
+                <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />
+                {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" hint="Mức giảm trên mỗi sản phẩm." onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
+                {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" hint="Để trống hoặc nhập 0 nếu chưa có giá trả." onChange={(customerOffer) => updateParams({ customerOffer })} />}
+              </div>
+
+              {params.platform !== "facebook" && (
+                <div className="category-block">
+                  <div className="category-head"><span className="field-label">Ngành hàng</span><span className="category-note">Áp phí theo bảng bạn chọn</span></div>
+                  <div className="category-chips">
+                    {(Object.keys(categoryLabels) as Category[]).map((category) => (
+                      <button key={category} type="button" className={params.category === category ? "category-chip selected" : "category-chip"} onClick={() => changeCategory(category)}>{categoryLabels[category]}</button>
+                    ))}
+                  </div>
+                  {params.category !== "khac" && (
+                    <div className="catalog-picker">
+                      <input className="text-control" value={feeSearch} onChange={(event) => setFeeSearch(event.target.value)} placeholder="Tìm ngành hàng cấp 3, ví dụ: áo khoác, son môi..." aria-label="Tìm dòng ngành hàng" />
+                      <select
+                        className="select-control"
+                        value={selectedFeeId}
+                        onChange={(event) => {
+                          const row = matchingFees.find((item) => item.id === event.target.value);
+                          setSelectedFeeId(event.target.value);
+                          updateParams({
+                            platformFeeRate: row?.rate ?? getDefaultFee(params.platform, params.category).rate,
+                          });
+                        }}
+                        aria-label="Chọn dòng ngành hàng trong biểu phí"
+                      >
+                        <option value="">Mức phổ biến của ngành · {formatPercent(representativeRate)}</option>
+                        {feeOptions.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {[row.level1, row.level2, row.level3].filter(Boolean).join(" › ")} · {formatPercent(row.rate)}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="field-hint">{selectedFee ? `Mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}` : `${matchingFees.length} dòng phí trong bảng dữ liệu nguồn.`} {matchingFees.length > visibleFees.length && feeSearch && "Hiển thị tối đa 150 kết quả; nhập thêm để lọc."}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="target-block">
+                <div className="target-label"><span className="field-label">Mục tiêu lãi ròng</span><span className="target-current">{formatPercent(params.targetMargin)} doanh thu</span></div>
+                <div className="target-options">
+                  {[0.1, 0.15, 0.2, 0.3].map((rate) => (
+                    <button type="button" key={rate} className={params.targetMargin === rate ? "target-chip active" : "target-chip"} onClick={() => updateParams({ targetMargin: rate })}>{formatPercent(rate)}</button>
+                  ))}
+                  <RateField label="Tùy chỉnh" value={params.targetMargin} onChange={(targetMargin) => updateParams({ targetMargin: Math.min(0.8, targetMargin) })} />
+                </div>
+              </div>
+
+              <details className="advanced-settings">
+                <summary><span className="settings-icon">＋</span><span><b>Phí và chi phí khác</b><small>Điều chỉnh mức phí thanh toán, ship, quảng cáo và dịch vụ.</small></span><span className="summary-chevron">⌄</span></summary>
+                <div className="advanced-grid">
+                  {params.platform !== "facebook" && <RateField label="Phí sàn theo ngành" value={params.platformFeeRate} hint={selectedFee ? `Dòng ${selectedFee.id}` : "Mức phổ biến; có thể nhập tỷ lệ từ đơn thực tế."} onChange={(platformFeeRate) => { updateParams({ platformFeeRate: Math.min(0.9, platformFeeRate) }); setSelectedFeeId(""); }} />}
+                  {params.platform !== "facebook" && <RateField label="Phí thanh toán" value={params.transactionRate} hint="Mặc định theo tài liệu sản phẩm; có thể sửa." onChange={(transactionRate) => updateParams({ transactionRate: Math.min(0.5, transactionRate) })} />}
+                  {params.platform !== "facebook" && <NumericField label="Phí xử lý mỗi đơn" value={params.orderFee} suffix="đ/đơn" onChange={(orderFee) => updateParams({ orderFee })} />}
+                  {params.platform !== "facebook" && <RateField label="Thuế sàn khấu trừ" value={params.taxRate} hint="Tự kiểm tra nghĩa vụ thuế của shop." onChange={(taxRate) => updateParams({ taxRate: Math.min(0.5, taxRate) })} />}
+                  <NumericField label="Ship khách trả" value={params.customerShipping} suffix="đ" hint="Dùng để tính phí thanh toán." onChange={(customerShipping) => updateParams({ customerShipping })} />
+                  <NumericField label="Ship shop chịu" value={params.shopShipping} suffix="đ" onChange={(shopShipping) => updateParams({ shopShipping })} />
+                  {params.platform === "facebook" && <NumericField label="Phí thu hộ COD" value={params.codFee} suffix="đ" onChange={(codFee) => updateParams({ codFee })} />}
+                  <RateField label="Quảng cáo / affiliate" value={params.adRate} onChange={(adRate) => updateParams({ adRate: Math.min(0.9, adRate) })} />
+                  <NumericField label="Quảng cáo cố định mỗi đơn" value={params.adPerOrder} suffix="đ" onChange={(adPerOrder) => updateParams({ adPerOrder })} />
+                  {params.platform !== "facebook" && <label className="toggle-field"><input type="checkbox" checked={params.voucherXtra} onChange={(event) => updateParams({ voucherXtra: event.target.checked })} /><span><b>Voucher Xtra</b><small>{params.platform === "shopee" ? "5,5%" : "5%"} giá sản phẩm, trần 50.000đ/sản phẩm.</small></span></label>}
+                  {params.platform === "shopee" && <label className="toggle-field"><input type="checkbox" checked={params.piShip} onChange={(event) => updateParams({ piShip: event.target.checked })} /><span><b>PiShip</b><small>2.700đ mỗi đơn theo tài liệu đầu vào.</small></span></label>}
+                </div>
+                {params.platform !== "facebook" && (
+                  <p className="source-footnote">
+                    {activeIndustryFee && !selectedFee
+                      ? `Mức ngành đang lấy từ ${storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}; mức trên vẫn có thể sửa.`
+                      : `Nguồn mức phí: ${selectedFee?.sourceDocument ?? (params.platform === "shopee" ? "Shopee fee schedule" : "TikTok Shop standard seller fee schedule")}, hiệu lực ${feeDate}.`}
+                    {activeSource && <> <a href={activeSource} target="_blank" rel="noreferrer">Mở nguồn ↗</a></>}
+                  </p>
+                )}
+              </details>
+
+              <div className="calculate-row">
+                <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
+                  {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
+                </button>
+                <span className="calculate-hint">Kết quả tự cập nhật khi bạn sửa dữ liệu.</span>
+              </div>
+            </section>
+          </div>
+
+          <aside className="right-column" id="ketqua">
+            <section className="result-card">
+              <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span><span className={`profit-status ${result && result.totalProfit >= 0 ? "positive" : "negative"}`}>{result && result.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span></div>
+              {result ? (
+                <>
+                  <p className="result-caption">Lãi ròng mỗi sản phẩm</p>
+                  <h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2>
+                  <p className="result-context">Tổng đơn {currency(Math.round(result.totalProfit))} <span>·</span> Biên lãi {formatPercent(result.margin)}</p>
+                  <div className="profit-bar" aria-label="Phân bổ doanh thu">
+                    <span className="bar-cost" style={{ width: `${revenueWidth}%` }} />
+                    <span className="bar-fees" style={{ width: `${deductionsWidth}%` }} />
+                    <span className="bar-profit" style={{ width: `${profitWidth}%` }} />
+                  </div>
+                  <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
+                  <div className="result-metrics">
+                    <div><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small></div>
+                    <div><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small></div>
+                  </div>
+                  <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
+                  <details className="breakdown" open>
+                    <summary><span>Chi tiết khoản trừ</span><b>{currency(result.totalDeductions)}</b><i>⌄</i></summary>
+                    <div className="breakdown-list">
+                      {result.deductions.map((deduction) => <div className="breakdown-row" key={deduction.label}><span>{deduction.label}</span><b>− {currency(deduction.amount)}</b></div>)}
+                      <div className="breakdown-total"><span>Doanh thu sau khuyến mãi</span><b>{currency(result.revenue)}</b></div>
+                    </div>
+                  </details>
+                </>
+              ) : (
+                <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
+              )}
+            </section>
+
+            <section className="message-card">
+              <div className="message-heading"><div><span className="result-kicker">TRẢ LỜI KHÁCH HÀNG</span><h2>Tin nhắn gợi ý</h2></div><span className="message-spark">✳</span></div>
+              <p className="message-intro">Dùng mẫu tự động hoặc nhờ AI viết lại lời cho tự nhiên hơn.</p>
+              <textarea className="message-editor" value={messageValue} onChange={(event) => setDraftOverride(event.target.value)} aria-label="Tin nhắn gợi ý có thể chỉnh sửa" />
+              <div className="message-actions">
+                <button className="button button-primary" type="button" onClick={copyMessage}>{copied ? "Đã chép ✓" : "Chép tin nhắn"}</button>
+                <button className="button button-outline" type="button" onClick={writeMessage} disabled={isWorking}>{aiAvailable ? "✦ Nhờ AI viết" : "✦ Tạo tin mẫu"}</button>
+              </div>
+              <p className="message-safety">{aiAvailable ? "AI chỉ viết lời. Mọi con số vẫn lấy từ công thức." : "Tin mẫu chạy hoàn toàn cục bộ, không cần API key."}</p>
+            </section>
+
+            <div className="source-card">
+              <span className="source-icon">i</span>
+              <p><b>Kiểm tra phí trước khi chốt.</b> Danh mục đang dùng biểu phí shop thường từ tài liệu nguồn: Shopee hiệu lực 23/05/2026, TikTok Shop hiệu lực 03/07/2026. TikTok Mall có bảng riêng. Chính sách có thể thay đổi; hãy mở nguồn hoặc nhập phí thực tế của shop.</p>
+            </div>
+          </aside>
+        </div>
+
+        <footer className="app-footer">
+          <span>PROFIT ASSISTANT <i>•</i> MOMO TECHDAY 2026</span>
+          <span>Không tư vấn thuế. Mọi mức phí và giả định đều có thể chỉnh sửa.</span>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function categorySlug(category: Category) {
+  if (category === "thoi_trang") return "fashion";
+  if (category === "van_phong_pham") return "office_supplies";
+  if (category === "sac_dep") return "beauty";
+  return "other";
+}
