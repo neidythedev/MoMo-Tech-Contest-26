@@ -36,7 +36,8 @@ Kết quả thật ghi ngày 27/11/2026 (chạy trên máy với `gemini-3.5-fla
 | # | Tin nhắn | Kết quả đúng | Thực tế |
 |---|---|---|---|
 | D1 | Khách trả 220k cho áo khoác mình đang chào 260k trên Facebook, giá vốn 150k, 1 cái | Facebook · giá chào 260.000 · giá khách trả 220.000 · không đòi ngành, không tìm phí sàn | Đạt |
-| D2 | Bán tai nghe bluetooth trên Shopee vốn 200k bán 350k, 1 cái | Ngành khác · không tìm được nhóm phí | **Lỗi đã biết**, xem bên dưới |
+| D2 | Bán tai nghe bluetooth trên Shopee vốn 200k bán 350k, 1 cái | Ngành khác · hiện ô **"Phí sàn của sản phẩm này"** tô đỏ, chat báo *"…chưa có tỉ lệ phí sàn. Mình đã tô đỏ ô đó…"* | Đạt |
+| D3 | Sau D2, nhập 8 vào ô phí sàn | Ô hết đỏ, lãi giảm từ 119.550đ xuống **91.550đ** (350.000 × 8%) | Đạt |
 
 ## E. Gemini quá tải hoặc hết lượt
 
@@ -56,5 +57,4 @@ Bấm nút **"So sánh phí trước / sau"** ở thanh trên cùng.
 
 ## Lỗi đã biết
 
-- **Shopee + "Ngành khác" → phí sàn = 0%** (D2). Bảng phí chỉ có 3 ngành, nên ngành khác không có mức phí, và app tính như không mất phí sàn → lãi bị **tính cao hơn thực tế**. Theo đặc tả của Trân, Shopee ngoài 3 ngành phải **hỏi người bán nhập tỉ lệ**. Cần sửa: tô đỏ ô "Phí sàn theo ngành" và nhắc người bán nhập. (TikTok ngoài 3 ngành dùng tạm 14%, không bị lỗi này.)
 - **Hết hạn mức Gemini miễn phí**: gọi nhiều trong ngày sẽ bị lỗi 429. App vẫn báo lỗi rõ ràng (E1), nhưng cần đổi model còn hạn mức hoặc dùng key trả phí trước khi giám khảo dùng thử.

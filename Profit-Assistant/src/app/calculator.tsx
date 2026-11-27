@@ -159,14 +159,17 @@ function RateField({
   value,
   hint,
   onChange,
+  missingNote,
 }: {
   label: string;
   value: number;
   hint?: string;
   onChange: (value: number) => void;
+  /** Có giá trị thì tô đỏ ô và hiện lời nhắc này. */
+  missingNote?: string;
 }) {
   return (
-    <label className="field">
+    <label className={missingNote ? "field field-missing" : "field"}>
       <span className="field-label">{label}</span>
       <span className="input-wrap">
         <input
@@ -180,6 +183,7 @@ function RateField({
         />
         <span className="input-suffix">%</span>
       </span>
+      {missingNote && <span className="missing-note">{missingNote}</span>}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
   );
@@ -508,12 +512,15 @@ export default function Calculator({ feeCatalog }: Props) {
         knownCategory,
         fields.productName ?? "",
       );
-      const missing = findMissingFields(fields, nextPlatform).filter(
-        (field) => !(field === "category" && foundCategory),
-      );
+      const missing = findMissingFields(fields, nextPlatform)
+        .filter((field) => !(field === "category" && foundCategory))
+        .map((field) => orderFieldLabels[field]);
+      // Shopee ngoài 3 ngành: bảng phí không có mức phí, người bán phải tự nhập (đặc tả của Trân).
+      const finalCategory = foundCategory ?? nextCategory;
+      if (nextPlatform === "shopee" && finalCategory === "khac") missing.push("tỉ lệ phí sàn");
       if (missing.length > 0) {
-        const list = missing.map((field) => orderFieldLabels[field]).join(", ");
-        setStatusText(`Tin nhắn chưa có ${list}. Mình đã tô đỏ các ô đó, bạn nhập giúp để tính cho đúng.${feeNote}`);
+        const boxes = missing.length === 1 ? "ô đó" : "các ô đó";
+        setStatusText(`Tin nhắn chưa có ${missing.join(", ")}. Mình đã tô đỏ ${boxes}, bạn nhập giúp để tính cho đúng.${feeNote}`);
         setStatusTone("error");
       } else {
         setStatusText(`Đã điền thông tin AI tìm được.${feeNote} Hãy rà lại các ô, nhất là giá vốn và phí.`);
@@ -741,6 +748,21 @@ export default function Calculator({ feeCatalog }: Props) {
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+                  {params.category === "khac" && params.platform === "shopee" && (
+                    <div className="catalog-picker">
+                      <RateField
+                        label="Phí sàn của sản phẩm này"
+                        value={params.platformFeeRate}
+                        hint="Ví dụ nhập 12 nghĩa là 12% giá bán."
+                        missingNote={
+                          params.platformFeeRate === 0
+                            ? "Bảng phí chỉ có 3 ngành. Xem Phí Cố Định của ngành này trong Kênh Người Bán Shopee rồi nhập vào đây."
+                            : undefined
+                        }
+                        onChange={(platformFeeRate) => updateParams({ platformFeeRate: Math.min(0.9, platformFeeRate) })}
+                      />
                     </div>
                   )}
                 </div>
