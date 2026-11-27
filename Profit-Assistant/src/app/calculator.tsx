@@ -26,6 +26,18 @@ type FeeIndustryRow = {
 
 type Props = { feeCatalog: FeeCatalogRow[] };
 
+/** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
+type OrderField = "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity";
+
+const orderFieldLabels: Record<OrderField, string> = {
+  platform: "sàn bán",
+  category: "ngành hàng",
+  productName: "tên sản phẩm",
+  unitPrice: "giá bán",
+  unitCost: "giá vốn",
+  quantity: "số lượng",
+};
+
 const categoryLabels: Record<Category, string> = {
   thoi_trang: "Thời trang",
   van_phong_pham: "Văn phòng phẩm",
@@ -79,6 +91,25 @@ function feeRowLabel(row: FeeCatalogRow) {
   return [row.level1, row.level2, row.level3].filter(Boolean).join(" › ");
 }
 
+/** Các ô AI không đọc được từ tin nhắn (null hoặc 0). Facebook không cần ngành và tên sản phẩm. */
+function findMissingFields(
+  fields: {
+    platform?: Platform | null;
+    category?: Category | null;
+    productName?: string | null;
+    unitPrice?: number | null;
+    unitCost?: number | null;
+    quantity?: number | null;
+  },
+  platform: Platform,
+): OrderField[] {
+  const required: OrderField[] =
+    platform === "facebook"
+      ? ["platform", "unitPrice", "unitCost", "quantity"]
+      : ["platform", "category", "productName", "unitPrice", "unitCost", "quantity"];
+  return required.filter((field) => !fields[field]);
+}
+
 function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
   return `Với giá sau khuyến mãi ${currency(result.salePricePerUnit)} mỗi sản phẩm, shop còn lãi khoảng ${currency(Math.round(result.unitProfit))}/sản phẩm. Giá hòa vốn ước tính ${currency(result.breakEvenPrice)}. Để đạt biên lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${currency(result.targetPrice)}. Mức này được tính theo giả định phí và chi phí bạn đang chọn.`;
 }
@@ -91,6 +122,7 @@ function NumericField({
   onChange,
   min = 0,
   step = 1000,
+  missing = false,
 }: {
   label: string;
   value: number;
@@ -99,9 +131,11 @@ function NumericField({
   onChange: (value: number) => void;
   min?: number;
   step?: number;
+  /** AI không tìm thấy giá trị này trong tin nhắn. */
+  missing?: boolean;
 }) {
   return (
-    <label className="field">
+    <label className={missing ? "field field-missing" : "field"}>
       <span className="field-label">{label}</span>
       <span className="input-wrap">
         <input
@@ -114,6 +148,7 @@ function NumericField({
         />
         {suffix && <span className="input-suffix">{suffix}</span>}
       </span>
+      {missing && <span className="missing-note">Tin nhắn chưa có thông tin này, bạn nhập giúp.</span>}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
   );
@@ -160,6 +195,8 @@ export default function Calculator({ feeCatalog }: Props) {
   const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
   /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
   const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
+  const [missingFields, setMissingFields] = useState<OrderField[]>([]);
+  const isMissing = (field: OrderField) => missingFields.includes(field);
   const [feeSearch, setFeeSearch] = useState("");
   const [ask, setAsk] = useState("");
   const [draftOverride, setDraftOverride] = useState<string | null>(null);
@@ -259,6 +296,7 @@ export default function Calculator({ feeCatalog }: Props) {
   function updateParams(patch: Partial<OrderCalculationInput>) {
     userEditedRef.current = true;
     setParams((current) => ({ ...current, ...patch }));
+    setMissingFields((current) => current.filter((field) => !(field in patch)));
     setDraftOverride(null);
     setCopied(false);
   }
@@ -317,6 +355,7 @@ export default function Calculator({ feeCatalog }: Props) {
     setProductName(kind === "facebook" ? "áo khoác" : kind === "tiktok" ? "son môi" : "áo khoác nữ");
     setSelectedFeeId(exampleFee?.id ?? "");
     setFeeChoices([]);
+    setMissingFields([]);
     setAsk(
         kind === "facebook"
         ? "Khách trả 220k cho áo khoác mình đang chào 260k. Giá vốn 150k, COD 5k, quảng cáo 10k/đơn."
@@ -443,10 +482,18 @@ export default function Calculator({ feeCatalog }: Props) {
       setProductName(fields.productName || "sản phẩm");
       setSelectedFeeId("");
       setFeeChoices([]);
+      const missing = findMissingFields(fields, nextPlatform);
+      setMissingFields(missing);
       setStatusText("Đang tìm đúng nhóm phí cho sản phẩm...");
       const feeNote = await matchFeeForProduct(nextPlatform, nextCategory, fields.productName ?? "");
-      setStatusText(`Đã điền thông tin AI tìm được.${feeNote} Hãy rà lại các ô, nhất là giá vốn và phí.`);
-      setStatusTone("success");
+      if (missing.length > 0) {
+        const list = missing.map((field) => orderFieldLabels[field]).join(", ");
+        setStatusText(`Tin nhắn chưa có ${list}. Mình đã tô đỏ các ô đó, bạn nhập giúp để tính cho đúng.${feeNote}`);
+        setStatusTone("error");
+      } else {
+        setStatusText(`Đã điền thông tin AI tìm được.${feeNote} Hãy rà lại các ô, nhất là giá vốn và phí.`);
+        setStatusTone("success");
+      }
     } catch (error) {
       setStatusText(error instanceof Error ? error.message : "AI gặp lỗi. Bạn có thể điền tay.");
       setStatusTone("error");
@@ -555,7 +602,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <span className="section-number">01</span>
                 <div><h2>Bạn đang bán ở đâu?</h2><p>Chọn kênh để áp dụng đúng khoản phí.</p></div>
               </div>
-              <div className="platform-tabs" role="group" aria-label="Chọn nền tảng bán hàng">
+              <div className={isMissing("platform") ? "platform-tabs group-missing" : "platform-tabs"} role="group" aria-label="Chọn nền tảng bán hàng">
                 {(["shopee", "tiktok", "facebook"] as const).map((platform) => (
                   <button
                     key={platform}
@@ -613,13 +660,14 @@ export default function Calculator({ feeCatalog }: Props) {
               </div>
 
               <div className="input-grid">
-                <label className="field">
+                <label className={isMissing("productName") ? "field field-missing" : "field"}>
                   <span className="field-label">Tên sản phẩm <span className="optional">không bắt buộc</span></span>
-                  <input className="text-control" value={productName} onChange={(event) => { setProductName(event.target.value); setDraftOverride(null); }} placeholder="Ví dụ: Áo khoác nữ" />
+                  <input className="text-control" value={productName} onChange={(event) => { setProductName(event.target.value); setMissingFields((current) => current.filter((field) => field !== "productName")); setDraftOverride(null); }} placeholder="Ví dụ: Áo khoác nữ" />
+                  {isMissing("productName") && <span className="missing-note">Nhập tên sản phẩm để tìm đúng phí sàn.</span>}
                 </label>
-                <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" onChange={(unitPrice) => updateParams({ unitPrice })} />
-                <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" hint="Gồm giá nhập và đóng gói." onChange={(unitCost) => updateParams({ unitCost })} />
-                <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />
+                <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
+                <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" hint="Gồm giá nhập và đóng gói." missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
+                <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" hint="Mức giảm trên mỗi sản phẩm." onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
                 {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" hint="Để trống hoặc nhập 0 nếu chưa có giá trả." onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
@@ -627,7 +675,7 @@ export default function Calculator({ feeCatalog }: Props) {
               {params.platform !== "facebook" && (
                 <div className="category-block">
                   <div className="category-head"><span className="field-label">Ngành hàng</span><span className="category-note">Áp phí theo bảng bạn chọn</span></div>
-                  <div className="category-chips">
+                  <div className={isMissing("category") ? "category-chips group-missing" : "category-chips"}>
                     {(Object.keys(categoryLabels) as Category[]).map((category) => (
                       <button key={category} type="button" className={params.category === category ? "category-chip selected" : "category-chip"} onClick={() => changeCategory(category)}>{categoryLabels[category]}</button>
                     ))}

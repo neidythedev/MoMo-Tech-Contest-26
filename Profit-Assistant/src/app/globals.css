@@ -242,3 +242,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Ô AI không đọc được từ tin nhắn: tô đỏ nhạt cho người bán nhập bổ sung. */
+.field-missing .input-wrap input, .field-missing .text-control { border-color: #e7a493; background: var(--red-soft); }
+.group-missing { border-radius: 14px; background: var(--red-soft); box-shadow: 0 0 0 6px var(--red-soft); }
+.missing-note { color: var(--red); font-size: 10px; font-weight: 600; }
