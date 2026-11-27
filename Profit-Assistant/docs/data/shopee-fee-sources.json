@@ -1,0 +1,99 @@
+{
+  "platform": "shopee",
+  "sellerType": "normal",
+  "checkedAt": "2026-11-27",
+  "notes": [
+    "Các trang banhang.shopee.vn/edu chỉ hiện nội dung khi chạy JavaScript; tải bằng HTTP thường chỉ nhận trang trống.",
+    "Hai file PDF biểu phí (mms.file.susercontent.com) tải trực tiếp bằng HTTP được, không cần đăng nhập.",
+    "Giá trị trong 'observed' do Claude đọc trên trang ngày 2026-11-27, chỉ để đối chiếu. Trân phải kiểm tra lại trước khi đưa vào bảng phí."
+  ],
+  "sources": [
+    {
+      "id": "shopee-fee-update-2026-05-23",
+      "title": "[QUAN TRỌNG] Cập nhật về phí dành cho Người bán không thuộc Shopee Mall từ ngày 23/05/2026",
+      "url": "https://banhang.shopee.vn/edu/article/27540",
+      "format": "html-js",
+      "publishedAt": "2026-05-28",
+      "covers": ["fixed_fee", "voucher_xtra", "co_funded_voucher", "piship"],
+      "observed": [
+        { "code": "fixed_fee", "kind": "percent", "value": "theo ngành hàng cấp 1/2/3, từ 1.50% đến 17.00%", "basis": "giá trị mỗi sản phẩm", "vatIncluded": true, "effectiveFrom": "2026-05-23" },
+        { "code": "voucher_xtra", "kind": "percent", "value": 0.055, "capPerItem": 50000, "optional": true, "basis": "giá trị mỗi sản phẩm", "vatIncluded": true, "effectiveFrom": "2026-05-23" },
+        { "code": "co_funded_voucher", "kind": "share", "value": 0.4, "capPerItem": 50000, "note": "Người bán chịu 40% giá trị mã ưu đãi thuộc Chính sách Đồng Tài Trợ; không áp dụng nếu đang tham gia Gói Voucher Xtra", "effectiveFrom": "2026-05-23" },
+        { "code": "piship", "kind": "fixed_per_order", "value": 2700, "optional": true, "vatIncluded": true, "effectiveFrom": "2026-05-23" }
+      ]
+    },
+    {
+      "id": "shopee-fixed-fee-table-pdf",
+      "title": "Shopee non-Mall – Phí Cố Định từ 23.05.2026 (PDF, biểu phí chi tiết theo ngành hàng)",
+      "url": "https://mms.file.susercontent.com/api/v4/11195002/mms/vn-11195002-bmlg2-mrk2735xcsg73b?app_type=shopee",
+      "format": "pdf",
+      "publishedAt": "2026-05-28",
+      "covers": ["fixed_fee"]
+    },
+    {
+      "id": "shopee-fixed-fee-new-seller-pdf",
+      "title": "Shopee non-Mall – Phí Cố Định từ 23.05.2026 – Người bán mới (PDF)",
+      "url": "https://mms.file.susercontent.com/api/v4/11195002/mms/vn-11195002-bmlg9-mrk279s3noqp6c?app_type=shopee",
+      "format": "pdf",
+      "publishedAt": "2026-05-28",
+      "covers": ["fixed_fee_new_seller"]
+    },
+    {
+      "id": "shopee-fixed-fee-definition",
+      "title": "Phí Cố Định dành cho Người bán không thuộc Shopee Mall là gì?",
+      "url": "https://banhang.shopee.vn/edu/article/2139",
+      "format": "html-js",
+      "publishedAt": "2026-05-14",
+      "covers": ["fixed_fee", "new_seller_free_30_days"],
+      "observed": [
+        { "code": "new_seller_free_30_days", "note": "Người bán mới đăng sản phẩm đầu tiên từ 01/11/2026: miễn Phí Cố Định cho tối đa 200 đơn thành công trong 30 ngày" }
+      ]
+    },
+    {
+      "id": "shopee-transaction-fee",
+      "title": "Phí Xử Lý Giao Dịch trên Shopee là gì?",
+      "url": "https://banhang.shopee.vn/edu/article/2150",
+      "format": "html-js",
+      "publishedAt": "2026-04-24",
+      "covers": ["transaction_fee"],
+      "observed": [
+        { "code": "transaction_fee", "kind": "percent", "value": 0.06, "basis": "(Giá sản phẩm trước Shopee trợ giá + Phí vận chuyển Người mua trả − Khuyến mãi Người bán đã áp dụng − Khuyến mãi từ Ngân hàng)", "vatIncluded": true, "effectiveFrom": "2026-05-01", "note": "Áp dụng mọi phương thức thanh toán, kể cả COD" }
+      ]
+    },
+    {
+      "id": "shopee-infrastructure-fee",
+      "title": "Phí Hạ Tầng trên Shopee là gì?",
+      "url": "https://banhang.shopee.vn/edu/article/25223",
+      "format": "html-js",
+      "publishedAt": "2025-06-12",
+      "covers": ["infrastructure_fee"],
+      "observed": [
+        { "code": "infrastructure_fee", "kind": "fixed_per_order", "value": 3000, "vatIncluded": true, "effectiveFrom": "2025-07-01" }
+      ]
+    },
+    {
+      "id": "shopee-fees-overview",
+      "title": "Một số phí bán hàng trên Shopee Người bán cần nắm rõ",
+      "url": "https://banhang.shopee.vn/edu/article/251",
+      "format": "html-js",
+      "publishedAt": "2026-05-14",
+      "covers": ["overview"],
+      "note": "Liệt kê 3 nhóm phí: Phí Xử Lý Giao Dịch, Phí Cố Định, Phí Dịch Vụ (Phí Hạ Tầng + phí các gói dịch vụ tham gia)."
+    },
+    {
+      "id": "shopee-voucher-xtra",
+      "title": "Tất tần tật những điều cần biết về Gói Voucher Xtra",
+      "url": "https://banhang.shopee.vn/edu/article/18182/tat-tan-tat-nhung-dieu-can-biet-ve-goi-voucher-xtra",
+      "format": "html-js",
+      "covers": ["voucher_xtra"]
+    },
+    {
+      "id": "shopee-vat-on-fees",
+      "title": "Cập nhật mức thuế suất GTGT áp dụng trên các loại phí của Shopee Việt Nam từ tháng 05/2025 đến hết tháng 12/2026",
+      "url": "https://banhang.shopee.vn/edu/article/25329",
+      "format": "html-js",
+      "covers": ["vat"],
+      "note": "Chưa đọc nội dung; dùng để kiểm tra các mức phí đã gồm VAT."
+    }
+  ]
+}
