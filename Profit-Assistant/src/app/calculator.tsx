@@ -818,8 +818,11 @@ export default function Calculator({ feeCatalog }: Props) {
               {result ? (
                 <>
                   <p className="result-caption">Lãi ròng mỗi sản phẩm</p>
-                  <h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2>
-                  <p className="result-context">Tổng đơn {currency(Math.round(result.totalProfit))} <span>·</span> Biên lãi {formatPercent(result.margin)}</p>
+                  <details className="explain-number">
+                    <summary><h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2><span className="explain-hint"><span className="hint-default">⌄ Xem cách tính</span><span className="hint-hover">↗ Bấm để xem công thức</span></span></summary>
+                    <div className="formula-panel"><b>Lãi ròng / sản phẩm = (Doanh thu − tất cả khoản trừ) ÷ số lượng</b><code>({currency(result.revenue)} − {currency(result.totalDeductions)}) ÷ {params.quantity} = {currency(result.unitProfit)}</code><p>Doanh thu {currency(result.revenue)} trừ giá vốn, phí sàn, phí thanh toán, quảng cáo, vận chuyển và thuế bên dưới.</p></div>
+                  </details>
+                  <div className="result-context"><details className="inline-explain"><summary>Tổng đơn {currency(Math.round(result.totalProfit))}</summary><div className="formula-panel"><b>Lãi mỗi sản phẩm × số lượng</b><code>{currency(result.unitProfit)} × {params.quantity} = {currency(result.totalProfit)}</code></div></details><span>·</span><details className="inline-explain"><summary>Biên lãi {formatPercent(result.margin)}</summary><div className="formula-panel"><b>Lãi ròng toàn đơn ÷ doanh thu</b><code>{currency(result.totalProfit)} ÷ {currency(result.revenue)} = {formatPercent(result.margin)}</code><p>Tỷ lệ này tính trên doanh thu sau khuyến mãi.</p></div></details></div>
                   <div className="profit-bar" aria-label="Phân bổ doanh thu">
                     <span className="bar-cost" style={{ width: `${revenueWidth}%` }} />
                     <span className="bar-fees" style={{ width: `${deductionsWidth}%` }} />
@@ -827,14 +830,14 @@ export default function Calculator({ feeCatalog }: Props) {
                   </div>
                   <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
                   <div className="result-metrics">
-                    <div><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small></div>
-                    <div><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small></div>
+                    <details className="metric-explain"><summary><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi = 0 để tìm giá bán</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo %))</code><p>Giá niêm yết làm tròn lên đến đồng; phí voucher Xtra có trần 50.000đ/sản phẩm.</p></div></details>
+                    <details className="metric-explain"><summary><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, phí thanh toán trên ship khách trả, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
                   </div>
                   <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
                   <details className="breakdown" open>
                     <summary><span>Chi tiết khoản trừ</span><b>{currency(result.totalDeductions)}</b><i>⌄</i></summary>
                     <div className="breakdown-list">
-                      {result.deductions.map((deduction) => <div className="breakdown-row" key={deduction.label}><span>{deduction.label}</span><b>− {currency(deduction.amount)}</b></div>)}
+                      {result.deductions.map((deduction) => <details className="deduction-explain" key={deduction.label}><summary><span>{deduction.label}</span><b>− {currency(deduction.amount)}</b><i>ⓘ</i></summary><p>{deductionFormula(deduction.label, params, result)}</p></details>)}
                       <div className="breakdown-total"><span>Doanh thu sau khuyến mãi</span><b>{currency(result.revenue)}</b></div>
                     </div>
                   </details>
@@ -869,6 +872,23 @@ export default function Calculator({ feeCatalog }: Props) {
       </main>
     </div>
   );
+}
+
+function deductionFormula(label: string, params: OrderCalculationInput, result: OrderCalculation) {
+  const revenue = currency(result.revenue);
+  const quantity = params.quantity;
+  switch (label) {
+    case "Phí sàn theo ngành": return `${revenue} doanh thu × ${formatPercent(params.platformFeeRate)} phí ngành hàng (đang chọn) = khoản phí này.`;
+    case "Phí thanh toán": return `(${revenue} doanh thu + ${currency(params.customerShipping)} ship khách trả) × ${formatPercent(params.transactionRate)} = khoản phí này.`;
+    case "Phí cố định theo đơn": return `Mức phí cố định bạn nhập: ${currency(params.orderFee)} / đơn.`;
+    case "Voucher Xtra": return `Min(${currency(result.salePricePerUnit)} × ${params.platform === "tiktok" ? "5%" : "5,5%"}, 50.000đ) × ${quantity} sản phẩm.`;
+    case "PiShip": return "2.700đ phí PiShip mỗi đơn khi bật tùy chọn.";
+    case "Quảng cáo": return `${revenue} doanh thu × ${formatPercent(params.adRate)} + ${currency(params.adPerOrder)} quảng cáo cố định / đơn.`;
+    case "Ship shop chịu và COD": return `${currency(params.shopShipping)} shop chịu + ${currency(params.codFee)} phí COD.`;
+    case "Thuế sàn khấu trừ": return `${revenue} doanh thu × ${formatPercent(params.taxRate)} thuế suất đã nhập.`;
+    case "Giá vốn": return `${currency(params.unitCost)} giá vốn / sản phẩm × ${quantity} sản phẩm.`;
+    default: return "Khoản trừ này lấy từ các thông số đơn hàng hiện tại.";
+  }
 }
 
 function categorySlug(category: Category) {
