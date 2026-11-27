@@ -391,42 +391,59 @@ export default function Calculator({ feeCatalog }: Props) {
     }
   }
 
+  /** Chọn một dòng phí; ngành hàng đổi theo dòng đó (agent có thể tìm ra ngành khác ngành đang chọn). */
   function selectFeeRow(row: FeeCatalogRow) {
     setSelectedFeeId(row.id);
     setFeeChoices([]);
-    updateParams({ platformFeeRate: row.rate });
+    updateParams({ category: row.category as Category, platformFeeRate: row.rate });
   }
 
   /**
    * Tìm đúng dòng phí theo tên sản phẩm (agent /api/fees/match).
-   * Trả về câu ghi chú cho dòng trạng thái; lỗi thì giữ mức phổ biến của ngành.
+   * `category` undefined nghĩa là chưa biết ngành: agent tìm trong cả 3 ngành và tự suy ra ngành.
+   * Trả về câu ghi chú cho dòng trạng thái và ngành tìm được (nếu có).
    */
-  async function matchFeeForProduct(platform: Platform, category: Category, name: string) {
-    if (platform === "facebook" || category === "khac" || !name.trim()) return "";
+  async function matchFeeForProduct(
+    platform: Platform,
+    category: Category | undefined,
+    name: string,
+  ): Promise<{ note: string; foundCategory: Category | null }> {
+    const none = { note: "", foundCategory: null };
+    if (platform === "facebook" || !name.trim()) return none;
     try {
       const response = await fetch("/api/fees/match", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform, category, query: name }),
       });
-      if (!response.ok) return "";
+      if (!response.ok) return none;
       const match = (await response.json()) as FeeMatchResult;
       if (match.status === "matched") {
         const row = feeCatalog.find((item) => item.id === match.row.id);
         if (row) {
           selectFeeRow(row);
-          return ` Phí sàn theo đúng nhóm ${feeRowLabel(row)} (${formatPercent(row.rate)}).`;
+          return {
+            note: ` Phí sàn theo đúng nhóm ${feeRowLabel(row)} (${formatPercent(row.rate)}).`,
+            foundCategory: row.category as Category,
+          };
         }
       }
       if (match.status === "ambiguous") {
         const ids = new Set(match.candidates.map((candidate) => candidate.id));
-        setFeeChoices(feeCatalog.filter((row) => ids.has(row.id)));
-        return " Sản phẩm khớp nhiều nhóm phí, hãy chọn đúng nhóm ở mục Ngành hàng.";
+        const choices = feeCatalog.filter((row) => ids.has(row.id));
+        const categories = new Set(choices.map((row) => row.category));
+        const sharedCategory = categories.size === 1 ? (choices[0].category as Category) : null;
+        if (sharedCategory) updateParams({ category: sharedCategory });
+        setFeeChoices(choices);
+        return {
+          note: " Sản phẩm khớp nhiều nhóm phí, hãy chọn đúng nhóm ở mục Ngành hàng.",
+          foundCategory: sharedCategory,
+        };
       }
     } catch {
       // Không tìm được nhóm phí: giữ mức phổ biến của ngành.
     }
-    return "";
+    return none;
   }
 
   async function extractFromMessage() {
@@ -482,10 +499,18 @@ export default function Calculator({ feeCatalog }: Props) {
       setProductName(fields.productName || "sản phẩm");
       setSelectedFeeId("");
       setFeeChoices([]);
-      const missing = findMissingFields(fields, nextPlatform);
-      setMissingFields(missing);
+      setMissingFields(findMissingFields(fields, nextPlatform));
       setStatusText("Đang tìm đúng nhóm phí cho sản phẩm...");
-      const feeNote = await matchFeeForProduct(nextPlatform, nextCategory, fields.productName ?? "");
+      // AI không đọc ra ngành (hoặc chỉ ra "ngành khác"): để agent tự tìm ngành từ tên sản phẩm.
+      const knownCategory = fields.category && fields.category !== "khac" ? fields.category : undefined;
+      const { note: feeNote, foundCategory } = await matchFeeForProduct(
+        nextPlatform,
+        knownCategory,
+        fields.productName ?? "",
+      );
+      const missing = findMissingFields(fields, nextPlatform).filter(
+        (field) => !(field === "category" && foundCategory),
+      );
       if (missing.length > 0) {
         const list = missing.map((field) => orderFieldLabels[field]).join(", ");
         setStatusText(`Tin nhắn chưa có ${list}. Mình đã tô đỏ các ô đó, bạn nhập giúp để tính cho đúng.${feeNote}`);
