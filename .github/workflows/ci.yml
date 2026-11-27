@@ -7,7 +7,7 @@ on:
 
 defaults:
   run:
-    working-directory: tinh-lai-that
+    working-directory: Profit-Assistant
 
 jobs:
   check:
@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: tinh-lai-that/package-lock.json
+          cache-dependency-path: Profit-Assistant/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

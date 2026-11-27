@@ -1,17 +1,23 @@
-# MoMo TechDay 2026 – Trợ lý Tính lãi thật
+# MoMo TechDay 2026 — Profit Assistant
 
-| Đường dẫn | Nội dung |
-|---|---|
-| [`tinh-lai-that/`](tinh-lai-that/) | Mã nguồn sản phẩm (Next.js). Xem README trong thư mục |
-| [`tinh-lai-that/docs/CONTEXT_VA_TASK.md`](tinh-lai-that/docs/CONTEXT_VA_TASK.md) | Bối cảnh, kiến trúc và hướng dẫn từng task |
-| `Viec_can_lam.xlsx` | Danh sách việc và phân công |
-| `Hop_toi_nay_Task_va_phan_cong.md` | Ghi chú họp 26/11 |
-| `*.pdf` | Đề bài, proposal, tóm tắt ý tưởng |
+An app for helping small sellers on Shopee, TikTok Shop, and Facebook estimate net profit and break-even prices before confirming an order. The calculator and local sample fee data work without API keys; Gemini and Supabase are optional.
 
-Chạy sản phẩm:
+## Repository layout
+
+- [`Profit-Assistant/`](Profit-Assistant/): application source and app-specific documentation.
+- [`Profit-Assistant/docs/`](Profit-Assistant/docs/): competition brief, proposal, planning documents, product references, and fee data.
+- [`Profit-Assistant/docs/requirements/Exam _ MoMo TechDay 2026.pdf`](Profit-Assistant/docs/requirements/Exam%20_%20MoMo%20TechDay%202026.pdf): official competition brief.
+- [`Profit-Assistant/docs/proposal/Proposal_Tinh_lai_that_v2.pdf`](Profit-Assistant/docs/proposal/Proposal_Tinh_lai_that_v2.pdf): current proposal.
+- [`Profit-Assistant/docs/planning/Viec_can_lam.xlsx`](Profit-Assistant/docs/planning/Viec_can_lam.xlsx): primary task tracker.
+
+## Run locally
+
+Requires Node.js 24 or newer.
 
 ```bash
-cd tinh-lai-that
+cd Profit-Assistant
 npm install
 npm run dev
 ```
+
+Open http://localhost:3000. See the [application README](Profit-Assistant/README.md) for optional environment variables, calculation details, and API routes.
