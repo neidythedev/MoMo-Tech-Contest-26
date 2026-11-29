@@ -1,27 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { catalogRowLabel, findCatalogRows, getCatalogRow, summarizeRates } from "./catalog";
+import {
+  bundledCatalog,
+  catalogRowLabel,
+  findCatalogRows,
+  getCatalogRow,
+  summarizeRates,
+} from "./catalog";
 import { hasDiacritics, normalizeVi, tokenize } from "./text";
 
 describe("fee catalog", () => {
   it("looks up a row by id: Shopee women's jackets 15.5%", () => {
-    const row = getCatalogRow("sp-0577");
+    const row = getCatalogRow(bundledCatalog, "sp-0577");
     expect(row).toMatchObject({ platform: "shopee", category: "thoi_trang", rate: 0.155 });
     expect(row && catalogRowLabel(row)).toBe("Thời Trang Nữ › Áo khoác › Áo Khoác");
-    expect(getCatalogRow("sp-9999")).toBeNull();
+    expect(getCatalogRow(bundledCatalog, "sp-9999")).toBeNull();
   });
 
   it("summarizes a category like the product spec", () => {
-    expect(summarizeRates(findCatalogRows({ platform: "shopee", category: "sac_dep" }))).toEqual({
+    expect(summarizeRates(findCatalogRows(bundledCatalog, { platform: "shopee", category: "sac_dep" }))).toEqual({
       count: 55,
       min: 0.17,
       max: 0.17,
       representative: 0.17,
     });
     expect(
-      summarizeRates(findCatalogRows({ platform: "shopee", category: "thoi_trang" })),
+      summarizeRates(findCatalogRows(bundledCatalog, { platform: "shopee", category: "thoi_trang" })),
     ).toMatchObject({ count: 113, min: 0.145, max: 0.165, representative: 0.165 });
     expect(
-      summarizeRates(findCatalogRows({ platform: "tiktok", category: "sac_dep" })),
+      summarizeRates(findCatalogRows(bundledCatalog, { platform: "tiktok", category: "sac_dep" })),
     ).toMatchObject({ count: 133, representative: 0.155 });
   });
 

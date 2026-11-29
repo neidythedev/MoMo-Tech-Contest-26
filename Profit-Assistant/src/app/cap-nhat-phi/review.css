@@ -1,0 +1,92 @@
+/* Trang /cap-nhat-phi. Class có tiền tố review- vì dự án nạp mọi file .css như CSS toàn cục. */
+
+.review-back {
+  color: var(--green);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.review-section {
+  margin-top: 20px;
+}
+
+.review-section h2 {
+  margin: 0 0 10px;
+}
+
+.review-muted {
+  color: var(--muted);
+}
+
+.review-token {
+  max-width: 360px;
+  margin: 14px 0;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.review-url {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.review-url .text-control {
+  flex: 1 1 320px;
+}
+
+.review-message {
+  margin: 12px 0 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.review-checks {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+
+.review-pass {
+  color: var(--green);
+}
+
+.review-fail {
+  color: var(--red);
+}
+
+.review-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.review-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.review-table th,
+.review-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 6px;
+  text-align: left;
+}
+
+.review-log {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.review-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

@@ -16,6 +16,22 @@ export class AiUnavailableError extends Error {
   }
 }
 
+/** Yêu cầu gửi lên sai định dạng; API trả 400 kèm lời nhắn. */
+export class BadRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BadRequestError";
+  }
+}
+
+/** Chức năng cần database (duyệt phí) nhưng chưa cấu hình DATABASE_URL. */
+export class DatabaseNotConfiguredError extends Error {
+  constructor() {
+    super("Chưa kết nối database. Cần đặt DATABASE_URL (Vercel → Storage → Neon) rồi chạy npm run db:setup.");
+    this.name = "DatabaseNotConfiguredError";
+  }
+}
+
 export class UnauthorizedError extends Error {
   constructor() {
     super("Không có quyền");

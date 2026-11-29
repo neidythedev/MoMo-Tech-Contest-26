@@ -10,6 +10,10 @@ const ServerEnvSchema = z.object({
   SUPABASE_URL: z.url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   ADMIN_TOKEN: optionalString,
+  /** Neon Postgres (Vercel → Storage → Neon tự điền). Trống thì dùng bảng phí đóng gói sẵn. */
+  DATABASE_URL: optionalString,
+  /** Vercel gửi kèm khi chạy lịch kiểm tra phí hằng ngày. */
+  CRON_SECRET: optionalString,
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 

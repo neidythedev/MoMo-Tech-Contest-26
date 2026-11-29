@@ -1,17 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
-import type {
-  CatalogCategory,
-  CatalogPlatform,
-  FeeCatalogRow,
-  RateSummary,
+import {
+  summarizeCategories,
+  type CatalogCategory,
+  type CatalogPlatform,
+  type CategoryRates,
+  type FeeCatalogRow,
 } from "@/lib/fees/catalog";
 import "./compare.css";
-
-export type CategoryRates = Record<CatalogPlatform, Record<CatalogCategory, RateSummary>>;
 
 const PLATFORM_LABELS: Record<CatalogPlatform, string> = {
   shopee: "Shopee",
@@ -73,7 +72,8 @@ function resolveAfterRate(result: FeeMatchResult, chosen: FeeCatalogRow | null) 
   }
 }
 
-export default function CompareView({ categoryRates }: { categoryRates: CategoryRates }) {
+export default function CompareView({ initialRates }: { initialRates: CategoryRates }) {
+  const [categoryRates, setCategoryRates] = useState(initialRates);
   const [platform, setPlatform] = useState<CatalogPlatform>("shopee");
   const [category, setCategory] = useState<CatalogCategory>("thoi_trang");
   const [product, setProduct] = useState("áo khoác nữ");
@@ -84,7 +84,21 @@ export default function CompareView({ categoryRates }: { categoryRates: Category
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const before = categoryRates[platform][category];
+  // Đổi sang bảng phí đã duyệt (database) nếu có; lỗi thì giữ bảng đóng gói sẵn.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/fees")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { catalog?: FeeCatalogRow[] } | null) => {
+        if (active && data?.catalog?.length) setCategoryRates(summarizeCategories(data.catalog));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const before = categoryRates[platform][category] ?? initialRates[platform][category]!;
   const revenue = price * quantity;
   const after = result ? resolveAfterRate(result, chosen) : null;
   const beforeFee = revenue * before.representative;

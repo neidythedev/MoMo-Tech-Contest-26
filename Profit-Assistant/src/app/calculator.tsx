@@ -25,6 +25,9 @@ type FeeIndustryRow = {
 };
 
 type Props = { feeCatalog: FeeCatalogRow[] };
+
+/** Dòng phí mẫu khi mở trang: áo khoác nữ trên Shopee. */
+const INITIAL_FEE_ID = "sp-0577";
 type ChatMessage = { role: "assistant" | "user"; content: string };
 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
@@ -191,13 +194,15 @@ function RateField({
 }
 
 export default function Calculator({ feeCatalog }: Props) {
-  const initialFee = feeCatalog.find((row) => row.id === "sp-0577");
+  const initialFee = feeCatalog.find((row) => row.id === INITIAL_FEE_ID);
   const [params, setParams] = useState({
     ...initialParams,
     platformFeeRate: initialFee?.rate ?? initialParams.platformFeeRate,
   });
   const [productName, setProductName] = useState("Áo khoác nữ");
   const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
+  /** Bảng phí đang dùng: bản đóng gói sẵn, rồi đổi sang bảng đã duyệt trong database khi tải xong. */
+  const [catalog, setCatalog] = useState(feeCatalog);
   /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
   const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
   const [missingFields, setMissingFields] = useState<OrderField[]>([]);
@@ -218,8 +223,8 @@ export default function Calculator({ feeCatalog }: Props) {
   const userEditedRef = useRef(false);
 
   const matchingFees = useMemo(
-    () => feeCatalog.filter((row) => row.platform === params.platform && row.category === params.category),
-    [feeCatalog, params.platform, params.category],
+    () => catalog.filter((row) => row.platform === params.platform && row.category === params.category),
+    [catalog, params.platform, params.category],
   );
   const visibleFees = useMemo(() => {
     const query = feeSearch.trim().toLocaleLowerCase("vi");
@@ -239,7 +244,7 @@ export default function Calculator({ feeCatalog }: Props) {
   const feeOptions = selectedFee && !visibleFees.some((row) => row.id === selectedFee.id)
     ? [selectedFee, ...visibleFees]
     : visibleFees;
-  const representativeRate = getRateFromCatalog(feeCatalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
+  const representativeRate = getRateFromCatalog(catalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
   const activeIndustryFee = industryRates.find(
     (row) => row.platform === params.platform && row.category === categorySlug(params.category),
   );
@@ -251,7 +256,7 @@ export default function Calculator({ feeCatalog }: Props) {
     return {
       rate: databaseRow
         ? databaseRow.commissionRate + databaseRow.otherRate
-        : getRateFromCatalog(feeCatalog, platform, category),
+        : getRateFromCatalog(catalog, platform, category),
       transactionRate: databaseRow?.transactionRate ?? 0.06,
     };
   }
@@ -272,6 +277,7 @@ export default function Calculator({ feeCatalog }: Props) {
           aiAvailable: boolean;
           storage: "local-json" | "supabase";
           industryRates: FeeIndustryRow[];
+          catalog: FeeCatalogRow[];
         };
       })
       .then((data) => {
@@ -279,6 +285,14 @@ export default function Calculator({ feeCatalog }: Props) {
         setAiAvailable(data.aiAvailable);
         setStorageMode(data.storage);
         setIndustryRates(data.industryRates);
+        if (data.catalog.length > 0) {
+          setCatalog(data.catalog);
+          // Dòng mẫu ban đầu có thể đã được duyệt mức phí mới: cập nhật nếu người dùng chưa sửa gì.
+          const freshInitialFee = data.catalog.find((row) => row.id === INITIAL_FEE_ID);
+          if (freshInitialFee && !userEditedRef.current) {
+            setParams((current) => ({ ...current, platformFeeRate: freshInitialFee.rate }));
+          }
+        }
         const dbRate = data.industryRates.find(
           (row) => row.platform === params.platform && row.category === categorySlug(params.category),
         );
@@ -338,9 +352,9 @@ export default function Calculator({ feeCatalog }: Props) {
     const examplePrice = kind === "shopee" ? 300_000 : kind === "tiktok" ? 159_000 : 260_000;
     const exampleCost = kind === "tiktok" ? 80_000 : 150_000;
     const exampleFee = kind === "shopee"
-      ? feeCatalog.find((row) => row.id === "sp-0577")
+      ? catalog.find((row) => row.id === INITIAL_FEE_ID)
       : kind === "tiktok"
-        ? feeCatalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
+        ? catalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
         : undefined;
     const base = {
       ...initialParams,
@@ -356,7 +370,7 @@ export default function Calculator({ feeCatalog }: Props) {
       transactionRate: kind === "facebook" ? 0 : 0.06,
       taxRate: kind === "facebook" ? 0 : 0.015,
       orderFee: kind === "facebook" ? 0 : 3_000,
-      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(feeCatalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
+      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(catalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
       category: kind === "tiktok" ? "sac_dep" : "thoi_trang",
     } satisfies OrderCalculationInput;
     setParams(base);
@@ -427,7 +441,7 @@ export default function Calculator({ feeCatalog }: Props) {
       if (!response.ok) return none;
       const match = (await response.json()) as FeeMatchResult;
       if (match.status === "matched") {
-        const row = feeCatalog.find((item) => item.id === match.row.id);
+        const row = catalog.find((item) => item.id === match.row.id);
         if (row) {
           selectFeeRow(row);
           return {
@@ -439,7 +453,7 @@ export default function Calculator({ feeCatalog }: Props) {
       }
       if (match.status === "ambiguous") {
         const ids = new Set(match.candidates.map((candidate) => candidate.id));
-        const choices = feeCatalog.filter((row) => ids.has(row.id));
+        const choices = catalog.filter((row) => ids.has(row.id));
         const categories = new Set(choices.map((row) => row.category));
         const sharedCategory = categories.size === 1 ? (choices[0].category as Category) : null;
         if (sharedCategory) updateParams({ category: sharedCategory });
@@ -656,6 +670,7 @@ export default function Calculator({ feeCatalog }: Props) {
         </a>
         <div className="topbar-right">
           <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
+          <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
           <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
             <span className="status-dot" />
             {storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}
