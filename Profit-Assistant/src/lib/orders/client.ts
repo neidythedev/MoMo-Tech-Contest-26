@@ -50,6 +50,8 @@ export async function removeOrder(id: number): Promise<void> {
 
 export interface ShopPaymentQr {
   image: string;
+  /** Nội dung mã VietQR đọc được; null nếu ảnh không phải VietQR. */
+  payload: string | null;
   updatedAt: string;
 }
 
@@ -58,8 +60,8 @@ export async function fetchPaymentQr(): Promise<ShopPaymentQr | null> {
   return (await call<{ qr: ShopPaymentQr | null }>("/api/payment-qr")).qr;
 }
 
-export async function uploadPaymentQr(image: string): Promise<ShopPaymentQr> {
-  return (await call<{ qr: ShopPaymentQr }>("/api/payment-qr", { method: "PUT", body: JSON.stringify({ image }) })).qr;
+export async function uploadPaymentQr(image: string, payload: string | null): Promise<ShopPaymentQr> {
+  return (await call<{ qr: ShopPaymentQr }>("/api/payment-qr", { method: "PUT", body: JSON.stringify({ image, payload }) })).qr;
 }
 
 export async function removePaymentQr(): Promise<void> {

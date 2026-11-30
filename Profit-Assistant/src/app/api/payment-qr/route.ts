@@ -16,13 +16,13 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-const SaveSchema = z.object({ image: z.string().min(1) });
+const SaveSchema = z.object({ image: z.string().min(1), payload: z.string().max(512).nullable().default(null) });
 
 export async function PUT(request: Request): Promise<Response> {
   try {
     const ownerHash = requireOwnerHash(request);
-    const { image } = SaveSchema.parse(await readJson(request));
-    return Response.json({ qr: await savePaymentQr(requireDatabase(), ownerHash, image) });
+    const { image, payload } = SaveSchema.parse(await readJson(request));
+    return Response.json({ qr: await savePaymentQr(requireDatabase(), ownerHash, image, payload) });
   } catch (error) {
     return errorResponse(error);
   }

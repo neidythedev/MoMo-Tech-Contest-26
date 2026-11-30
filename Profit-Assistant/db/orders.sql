@@ -26,3 +26,6 @@ create table if not exists shop_payment_qr (
   image text not null check (image ~ '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'),
   updated_at timestamptz not null default now()
 );
+
+-- Nội dung mã VietQR đọc được từ ảnh (nếu có), để tạo mã riêng cho từng đơn có sẵn số tiền.
+alter table shop_payment_qr add column if not exists payload text check (payload is null or length(payload) <= 512);
