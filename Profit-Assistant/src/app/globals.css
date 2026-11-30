@@ -176,6 +176,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .source-footnote a { margin-left: 3px; color: #34775a; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .calculate-row { display: flex; align-items: center; flex-wrap: wrap; gap: 11px; margin-top: 19px; padding-top: 16px; border-top: 1px solid #edf2ee; }
 .calculate-hint { color: #819087; font-size: 9px; }
+.calculate-hint a { color: var(--green); font-weight: 700; }
+.order-save-note { flex-basis: 100%; font-size: 11px; font-weight: 600; }
+.order-save-success { color: var(--green); }
+.order-save-error { color: var(--red); }
 
 .result-card { overflow: hidden; padding: 21px 21px 0; }
 .result-topline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

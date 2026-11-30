@@ -1,5 +1,5 @@
 /**
- * Tạo bảng (db/fee-updates.sql) và nạp dữ liệu ban đầu vào Neon:
+ * Tạo bảng (db/fee-updates.sql, db/orders.sql) và nạp dữ liệu ban đầu vào Neon:
  * - fee_catalog: bảng phí đóng gói sẵn (src/lib/fees/fee-catalog.json), chỉ khi bảng còn trống.
  * - fee_sources: file PDF Shopee đang dùng, để agent biết file nào là bản hiện tại.
  * Chạy lại nhiều lần vẫn an toàn: không ghi đè bảng phí đã duyệt.
@@ -26,13 +26,15 @@ if (!process.env.DATABASE_URL) {
 }
 const sql = neon(process.env.DATABASE_URL);
 
-const statements = read("db/fee-updates.sql")
-  .toString()
-  .split(/;\s*$/m)
-  .map((statement) => statement.replace(/^\s*--.*$/gm, "").trim())
-  .filter(Boolean);
-for (const statement of statements) await sql.query(statement);
-console.log(`Đã tạo/kiểm tra ${statements.length} lệnh trong db/fee-updates.sql`);
+for (const file of ["db/fee-updates.sql", "db/orders.sql"]) {
+  const statements = read(file)
+    .toString()
+    .split(/;\s*$/m)
+    .map((statement) => statement.replace(/^\s*--.*$/gm, "").trim())
+    .filter(Boolean);
+  for (const statement of statements) await sql.query(statement);
+  console.log(`Đã tạo/kiểm tra ${statements.length} lệnh trong ${file}`);
+}
 
 const [{ count }] = await sql`select count(*)::int as count from fee_catalog`;
 if (count === 0) {

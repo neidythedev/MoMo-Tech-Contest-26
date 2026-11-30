@@ -8,6 +8,7 @@ import ShippingEstimator from "./shipping-estimator";
 import { PLATFORM_NAMES, resultCsvRows } from "@/lib/portfolio/analyze";
 import { analysisSummary, analyzeCsvText, PORTFOLIO_STORAGE_KEY, type StoredPortfolio } from "@/lib/portfolio/client";
 import { toCsv } from "@/lib/portfolio/csv";
+import { saveOrders } from "@/lib/orders/client";
 import {
   calculateOrder,
   getRepresentativeRate,
@@ -229,6 +230,8 @@ export default function Calculator({ feeCatalog }: Props) {
   const [ask, setAsk] = useState("");
   const [chatImage, setChatImage] = useState<{ dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp" } | null>(null);
   const [chatCsvFile, setChatCsvFile] = useState<File | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [orderSaveNote, setOrderSaveNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [conversation, setConversation] = useState<ChatMessage[]>([
@@ -703,6 +706,19 @@ export default function Calculator({ feeCatalog }: Props) {
     }
   }
 
+  /** Lưu đơn đang tính vào lịch sử (Neon), theo mã ẩn danh của trình duyệt này. */
+  async function saveClosedOrder() {
+    setIsSavingOrder(true);
+    try {
+      const [saved] = await saveOrders([{ input: params, productName: productName.trim() || "Sản phẩm" }]);
+      setOrderSaveNote({ tone: "success", text: `Đã lưu đơn ${saved.productName}: lãi ${currency(saved.profit)}.` });
+    } catch (error) {
+      setOrderSaveNote({ tone: "error", text: error instanceof Error ? error.message : "Chưa lưu được đơn." });
+    } finally {
+      setIsSavingOrder(false);
+    }
+  }
+
   function downloadCsv(content: string, fileName: string) {
     const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = fileName; link.click(); URL.revokeObjectURL(url);
@@ -780,6 +796,7 @@ export default function Calculator({ feeCatalog }: Props) {
           <span className="brand-logo-crop"><img src="/assets/opus-profit-assistant-lockup.png" alt="Opus Profit Assistant" /></span>
         </a>
         <div className="topbar-right">
+          <Link className="mode-pill" href="/don-da-chot">Đơn đã chốt</Link>
           <Link className="mode-pill" href="/phan-tich">Phân tích bảng hàng</Link>
           <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
           <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
@@ -1004,7 +1021,13 @@ export default function Calculator({ feeCatalog }: Props) {
                 <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
                   {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
                 </button>
-                <span className="calculate-hint">Kết quả tự cập nhật khi bạn sửa dữ liệu.</span>
+                <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !result}>
+                  {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
+                </button>
+                <span className="calculate-hint">
+                  Kết quả tự cập nhật khi bạn sửa dữ liệu. Đơn đã lưu xem ở <Link href="/don-da-chot">Đơn đã chốt</Link>.
+                </span>
+                {orderSaveNote && <span className={`order-save-note order-save-${orderSaveNote.tone}`} role="status">{orderSaveNote.text}</span>}
               </div>
             </section>
           </div>
