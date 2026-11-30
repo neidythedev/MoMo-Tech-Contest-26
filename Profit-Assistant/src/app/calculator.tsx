@@ -156,6 +156,20 @@ function findMissingFields(
   return required.filter((field) => !fields[field]);
 }
 
+/** Nhắc phần ship: Facebook shop tự gửi hàng nên ship ảnh hưởng thẳng tới lãi. */
+function shippingNote(
+  fields: { customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null },
+  params: OrderCalculationInput,
+): string {
+  const read: string[] = [];
+  if (fields.customerShipping != null) read.push(`khách trả ship ${currency(fields.customerShipping)}`);
+  if (fields.shopShipping != null) read.push(`shop chịu ship ${currency(fields.shopShipping)}`);
+  if (fields.codFee != null) read.push(`phí COD ${currency(fields.codFee)}`);
+  if (read.length > 0) return ` Phần ship mình đọc được: ${read.join(", ")}.`;
+  if (params.platform !== "facebook") return "";
+  return ` Tin nhắn chưa nói ai trả ship nên mình đang để ship shop chịu ${currency(params.shopShipping)} và phí COD ${currency(params.codFee)}; sửa ở mục “Phí và chi phí khác” nếu khác.`;
+}
+
 function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
   return `Với giá sau khuyến mãi ${currency(result.salePricePerUnit)} mỗi sản phẩm, shop còn lãi khoảng ${currency(Math.round(result.unitProfit))}/sản phẩm. Giá hòa vốn ước tính ${currency(result.breakEvenPrice)}. Để đạt biên lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${currency(result.targetPrice)}. Mức này được tính theo giả định phí và chi phí bạn đang chọn.`;
 }
@@ -556,6 +570,7 @@ export default function Calculator({ feeCatalog }: Props) {
         platform?: Platform | null; category?: Category | null; unitPrice?: number | null;
         customerOffer?: number | null; unitCost?: number | null; quantity?: number | null;
         shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
+        customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null;
       };
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
@@ -571,6 +586,9 @@ export default function Calculator({ feeCatalog }: Props) {
         quantity: fields.quantity ?? params.quantity,
         shopDiscount: fields.shopDiscount ?? params.shopDiscount,
         targetMargin: fields.targetMargin ?? params.targetMargin,
+        customerShipping: fields.customerShipping ?? params.customerShipping,
+        shopShipping: fields.shopShipping ?? params.shopShipping,
+        codFee: fields.codFee ?? params.codFee,
         transactionRate: defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
@@ -587,6 +605,7 @@ export default function Calculator({ feeCatalog }: Props) {
         nextPlatform, knownCategory, fields.productName ?? "",
       );
       if (foundRate !== null) nextParams.platformFeeRate = foundRate;
+      const notes = feeNote + shippingNote(fields, nextParams);
       if (foundCategory) nextParams.category = foundCategory;
       const missing = findMissingFields(fields, nextPlatform)
         .filter((field) => !(field === "category" && foundCategory))
@@ -599,7 +618,7 @@ export default function Calculator({ feeCatalog }: Props) {
         const missingList = missing.join(", ");
         setConversation([...history, {
           role: "assistant",
-          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${feeNote} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
+          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${notes} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
         }]);
         setStatusText(`Còn thiếu ${missingList}.`);
         setStatusTone("neutral");
@@ -608,7 +627,7 @@ export default function Calculator({ feeCatalog }: Props) {
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
         try {
           const calculated = calculateOrder(nextParams);
-          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${feeNote}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
+          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
           try {
             const replyResponse = await fetch("/api/quote", {
               method: "POST",
@@ -623,7 +642,7 @@ export default function Calculator({ feeCatalog }: Props) {
             });
             const replyData = await replyResponse.json();
             if (replyResponse.ok && replyData.source === "gemini" && typeof replyData.message === "string") {
-              answer = `${replyData.message}${feeNote ? `\n\n${feeNote.trim()}` : ""}`;
+              answer = `${replyData.message}${notes ? `\n\n${notes.trim()}` : ""}`;
             }
           } catch {
             // Keep the formula-backed answer if natural-language generation is unavailable.
@@ -635,7 +654,7 @@ export default function Calculator({ feeCatalog }: Props) {
           setStatusText("Đã tính từ công thức và cập nhật kết quả bên cạnh.");
           setStatusTone("success");
         } catch {
-          setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${feeNote}` }]);
+          setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${notes}` }]);
           setStatusText("Cần kiểm tra lại thông số.");
           setStatusTone("error");
         }
