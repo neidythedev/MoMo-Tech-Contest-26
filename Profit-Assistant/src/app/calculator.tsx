@@ -659,7 +659,7 @@ export default function Calculator({ feeCatalog }: Props) {
       const headers = rows[0].map(normalizeHeader);
       const findColumn = (...names: string[]) => headers.findIndex((header) => names.includes(header));
       const nameIndex = findColumn("tenmonhang", "mat hang", "mathang", "tensanpham", "sanpham", "product", "productname", "name", "tenhang");
-      const costIndex = findColumn("giavon", "giainhap", "cost", "unitcost", "giavonmotmon");
+      const costIndex = findColumn("giavon", "gianhap", "giainhap", "cost", "unitcost", "giavonmotmon");
       const priceIndex = findColumn("giaban", "giaduban", "giadexuat", "price", "unitprice", "sellingprice");
       const quantityIndex = findColumn("soluong", "quantity", "qty", "tonkho");
       const marginIndex = findColumn("phantramloinhuan", "phantramloilaimongmuon", "loilaimongmuon", "loinhuanmongmuon", "loinhuanmuctieu", "muctieuloinhuan", "targetmargin", "margin", "profitmargin");
