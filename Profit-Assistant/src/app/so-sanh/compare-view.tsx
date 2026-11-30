@@ -146,8 +146,7 @@ export default function CompareView({ initialRates }: { initialRates: CategoryRa
     <div className="app-shell">
       <header className="topbar">
         <Link className="brand" href="/" aria-label="Về trang tính lãi">
-          <span className="brand-mark" aria-hidden="true">₫</span>
-          <span className="brand-name">tính lãi <b>thật</b></span>
+          <span className="brand-logo-crop"><img src="/assets/opus-profit-assistant-lockup.png" alt="Opus Profit Assistant" /></span>
         </Link>
         <Link className="compare-back-link" href="/">← Về máy tính lãi</Link>
       </header>
