@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
 import type feeCatalogData from "@/lib/fees/fee-catalog.json";
 import ShippingEstimator from "./shipping-estimator";
+import PaymentComparison from "./payment-comparison";
 import { PLATFORM_NAMES, resultCsvRows } from "@/lib/portfolio/analyze";
 import { analysisSummary, analyzeCsvText, PORTFOLIO_STORAGE_KEY, type StoredPortfolio } from "@/lib/portfolio/client";
 import { toCsv } from "@/lib/portfolio/csv";
@@ -1016,6 +1017,8 @@ export default function Calculator({ feeCatalog }: Props) {
                   </p>
                 )}
               </details>
+
+              {params.platform === "facebook" && result && <PaymentComparison params={params} result={result} />}
 
               <div className="calculate-row">
                 <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>

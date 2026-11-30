@@ -332,3 +332,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .ship-source { border-radius: 999px; padding: 2px 8px; background: #fff4ce; color: #8a6d14; font-size: 9px; font-weight: 700; }
 .ship-source-live { background: var(--green-soft); color: var(--green); }
 .ship-estimator-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* So sánh COD với trả trước qua MoMo cho đơn Facebook (payment-comparison.tsx). */
+.pay-compare { margin-top: 18px; padding: 15px; border: 1px solid #f3c6dc; border-radius: 14px; background: #fff7fb; }
+.pay-head { display: grid; gap: 3px; }
+.pay-head b { font-size: 13px; }
+.pay-head small, .pay-note, .pay-sources { color: #7c8c83; font-size: 10px; }
+.pay-headline { margin: 12px 0 10px; font-size: 13px; }
+.pay-good b { color: #a50064; }
+.pay-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pay-card { display: grid; gap: 4px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
+.pay-card small { color: var(--muted); font-size: 10px; font-weight: 700; }
+.pay-card > b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pay-card > b span { color: var(--muted); font-size: 11px; font-weight: 500; }
+.pay-card p { margin: 0; color: #4b5f56; font-size: 10px; line-height: 1.5; }
+.pay-card-momo { border-color: #e9a6c8; }
+.pay-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; margin-top: 12px; font-size: 11px; }
+.pay-controls > label:first-child { display: grid; gap: 4px; width: 150px; color: #3c5349; font-weight: 700; }
+.pay-check { display: inline-flex; align-items: center; gap: 6px; color: #3c5349; }
+.pay-sources { margin: 10px 0 0; line-height: 1.5; }
+.pay-sources a { color: #34775a; font-weight: 700; }
+@media (max-width: 640px) { .pay-cards { grid-template-columns: minmax(0, 1fr); } }
