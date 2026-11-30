@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
 import type feeCatalogData from "@/lib/fees/fee-catalog.json";
 import ShippingEstimator from "./shipping-estimator";
+import { PLATFORM_NAMES, resultCsvRows } from "@/lib/portfolio/analyze";
+import { analysisSummary, analyzeCsvText, PORTFOLIO_STORAGE_KEY, type StoredPortfolio } from "@/lib/portfolio/client";
+import { toCsv } from "@/lib/portfolio/csv";
 import {
   calculateOrder,
   getRepresentativeRate,
@@ -28,59 +31,8 @@ type FeeIndustryRow = {
 type Props = { feeCatalog: FeeCatalogRow[] };
 /** Dòng phí mẫu khi mở trang: áo khoác nữ trên Shopee. */
 const INITIAL_FEE_ID = "sp-0577";
-type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string; fileName?: string; csvContent?: string; csvPreview?: CsvProduct[] };
-type CsvProduct = { name: string; price: number | null; cost: number; quantity: number; margin: number; profit: number; targetPrice: number | null };
-
-function parseCsv(text: string): string[][] {
-  let commaCount = 0, semicolonCount = 0, inFirstRowQuotes = false;
-  for (let i = 0; i < text.length && text[i] !== "\n" && text[i] !== "\r"; i++) {
-    if (text[i] === '"') inFirstRowQuotes = !inFirstRowQuotes;
-    else if (!inFirstRowQuotes && text[i] === ",") commaCount++;
-    else if (!inFirstRowQuotes && text[i] === ";") semicolonCount++;
-  }
-  const delimiter = semicolonCount > commaCount ? ";" : ",";
-  const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (quoted && char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-    else if (char === '"') quoted = !quoted;
-    else if (char === delimiter && !quoted) { row.push(cell.trim()); cell = ""; }
-    else if ((char === "\n" || char === "\r") && !quoted) {
-      if (char === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = "";
-    } else cell += char;
-  }
-  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
-function csvCell(value: string | number | null) {
-  const text = value === null ? "" : String(value);
-  return `"${text.replaceAll('"', '""')}"`;
-}
-
-function buildSalesStrategy(products: CsvProduct[], totalProfit: number, margin: number, leaders: CsvProduct[], risks: CsvProduct[]) {
-  const recommendations = [
-    `Tổng lãi ròng dự kiến của ${products.length} mặt hàng là ${currency(totalProfit)}, biên lãi khoảng ${formatPercent(margin)}; dùng đây làm mốc theo dõi sau mỗi đợt bán.`,
-    leaders.length ? `Ưu tiên thử nội dung và lượng hàng nhỏ cho ${leaders.map((item) => `${item.name} (lãi ${currency(item.profit * item.quantity)})`).join(", ")}; theo dõi số bán thực tế trước khi tăng ngân sách.` : "Chưa có mặt hàng sinh lãi để ưu tiên; rà soát lại giá vốn và giá bán trước khi chạy khuyến mãi.",
-    risks.length ? `Tạm chưa đẩy quảng cáo cho ${risks.map((item) => `${item.name} (đang lỗ ${currency(Math.abs(item.profit))}/món)`).join(", ")}; thử tăng giá hoặc giảm chi phí rồi tính lại.` : "Chưa thấy mặt hàng lỗ theo giả định hiện tại; thử khuyến mãi nhỏ cho một nhóm sản phẩm rồi kiểm tra biên lãi sau phí.",
-    "Thử từng thay đổi giá hoặc ưu đãi trên một nhóm nhỏ, ghi lại tỷ lệ chốt và lãi ròng, rồi mới áp dụng rộng.",
-  ];
-  return recommendations.map((item) => `• ${item}`).join("\n");
-}
-
-function normalizeHeader(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("vi").replace(/[^a-z0-9]/g, "");
-}
-
-function parseVietnameseNumber(value: string | undefined, fallback = 0) {
-  if (!value?.trim()) return fallback;
-  const raw = value.trim().toLocaleLowerCase("vi");
-  const multiplier = /(?:tr|triệu|million|m)\b/.test(raw) ? 1_000_000 : /k\b|nghìn|ngàn/.test(raw) ? 1_000 : 1;
-  const number = Number(raw.replace(/[%\s]/g, "").replace(/\.(?=\d{3}(?:\D|$))/g, "").replace(",", ".").replace(/[^\d.-]/g, ""));
-  return Number.isFinite(number) ? number * multiplier : fallback;
-}
+type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string; fileName?: string; csvContent?: string; csvPreview?: CsvPreviewRow[]; dashboardLink?: boolean };
+type CsvPreviewRow = { name: string; shopeeProfit: number | null; tiktokProfit: number | null; best: string };
 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
 type OrderField = "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity";
@@ -710,63 +662,38 @@ export default function Calculator({ feeCatalog }: Props) {
     const history = [...conversation, userMessage];
     setConversation(history);
     setAsk(""); setChatCsvFile(null); setIsWorking(true);
-    setStatusText("Đang tính lợi nhuận và chuẩn bị kế hoạch bán hàng..."); setStatusTone("neutral");
+    setStatusText("Đang dò phí từng món trên Shopee và TikTok Shop..."); setStatusTone("neutral");
     try {
-      const rows = parseCsv((await file.text()).replace(/^\uFEFF/, ""));
-      if (rows.length < 2) throw new Error("File cần có hàng tiêu đề và ít nhất một món hàng.");
-      const headers = rows[0].map(normalizeHeader);
-      const findColumn = (...names: string[]) => headers.findIndex((header) => names.includes(header));
-      const nameIndex = findColumn("tenmonhang", "mat hang", "mathang", "tensanpham", "sanpham", "product", "productname", "name", "tenhang");
-      const costIndex = findColumn("giavon", "gianhap", "giainhap", "cost", "unitcost", "giavonmotmon");
-      const priceIndex = findColumn("giaban", "giaduban", "giadexuat", "price", "unitprice", "sellingprice");
-      const quantityIndex = findColumn("soluong", "quantity", "qty", "tonkho");
-      const marginIndex = findColumn("phantramloinhuan", "phantramloilaimongmuon", "loilaimongmuon", "loinhuanmongmuon", "loinhuanmuctieu", "muctieuloinhuan", "targetmargin", "margin", "profitmargin");
-      if (costIndex < 0 || (priceIndex < 0 && marginIndex < 0)) throw new Error("Cần cột giá nhập/giá vốn và cột giá bán hoặc phần trăm lợi nhuận mục tiêu.");
-      const products = rows.slice(1).map((row, index) => {
-        const cost = parseVietnameseNumber(row[costIndex]);
-        const enteredPrice = priceIndex < 0 || !row[priceIndex]?.trim() ? null : parseVietnameseNumber(row[priceIndex]);
-        const quantity = Math.max(1, Math.floor(parseVietnameseNumber(row[quantityIndex], 1)));
-        const rawMargin = marginIndex < 0 ? params.targetMargin : parseVietnameseNumber(row[marginIndex], params.targetMargin * 100);
-        const margin = rawMargin > 1 ? rawMargin / 100 : rawMargin;
-        if (cost < 0 || (enteredPrice !== null && enteredPrice <= 0) || margin < 0 || margin > 0.8) throw new Error(`Dữ liệu không hợp lệ ở dòng ${index + 2}.`);
-        const rowParams = { ...params, unitCost: cost, unitPrice: enteredPrice ?? Math.max(cost, 1), quantity, targetMargin: margin, customerOffer: 0, shopDiscount: 0 };
-        const target = calculateOrder(rowParams).targetPrice;
-        const price = enteredPrice ?? target;
-        const calculated = price === null ? calculateOrder(rowParams) : calculateOrder({ ...rowParams, unitPrice: price });
-        return { name: row[nameIndex] || `Món hàng ${index + 1}`, price, cost, quantity, margin: calculated.margin, profit: calculated.unitProfit, targetPrice: target };
-      });
-      const revenue = products.reduce((sum, product) => sum + (product.price ?? 0) * product.quantity, 0);
-      const totalProfit = products.reduce((sum, product) => sum + product.profit * product.quantity, 0);
-      const weightedMargin = revenue > 0 ? totalProfit / revenue : 0;
-      const leaders = [...products].sort((a, b) => b.profit * b.quantity - a.profit * a.quantity).slice(0, 3);
-      const risks = products.filter((product) => product.profit < 0).sort((a, b) => a.profit - b.profit).slice(0, 3);
-      const strategyFallback = buildSalesStrategy(products, totalProfit, weightedMargin, leaders, risks);
-      const platformName = params.platform === "tiktok" ? "TikTok Shop" : params.platform === "shopee" ? "Shopee" : "Facebook";
-      const summary = [
-        `Nền tảng/ngành hàng đang chọn: ${platformName} / ${categoryLabels[params.category]}.`,
-        `Mức phí dùng để tính: phí sàn ${formatPercent(params.platformFeeRate)}, phí thanh toán ${formatPercent(params.transactionRate)}, thuế ${formatPercent(params.taxRate)}, phí xử lý đơn ${params.orderFee} đồng, quảng cáo ${formatPercent(params.adRate)} và ${params.adPerOrder} đồng/đơn.`,
-        `Số mặt hàng: ${products.length}; doanh thu ước tính: ${Math.round(revenue)} đồng; tổng lãi ròng ước tính: ${Math.round(totalProfit)} đồng; biên lãi ròng theo doanh thu: ${formatPercent(weightedMargin)}.`,
-        `Mặt hàng có tổng lãi cao nhất: ${leaders.map((item) => `${item.name}: ${Math.round(item.profit * item.quantity)} đồng tổng lãi, giá ${item.price ?? "chưa xác định"} đồng, biên lãi ${formatPercent(item.margin)}`).join("; ") || "không có"}.`,
-        `Mặt hàng đang lỗ: ${risks.map((item) => `${item.name}: ${Math.round(item.profit)} đồng lỗ/món`).join("; ") || "không có"}.`,
-      ].join("\n");
-      let strategy = strategyFallback;
+      const text = await file.text();
+      const { analysis } = await analyzeCsvText(text);
+      const stored: StoredPortfolio = { fileName: file.name, text };
+      sessionStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(stored));
+      const summary = analysisSummary(analysis);
+      const fallback = analysis.insights.map((insight) => `• ${insight.title}. ${insight.detail}`).join("\n");
+      let strategy = fallback;
       try {
-        const response = await fetch("/api/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "strategy", summary, fallback: strategyFallback }) });
+        const response = await fetch("/api/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "strategy", summary, fallback }) });
         const data = await response.json();
         if (response.ok && typeof data.message === "string") strategy = data.message;
       } catch {
-        // Keep the formula-backed recommendations when Gemini is unavailable.
+        // Giữ nhận xét tính từ công thức khi Gemini không trả lời.
       }
-      const csvContent = buildCsvContent(products);
+      const { shopee, tiktok } = analysis.totals;
       const assistantMessage: ChatMessage = {
         role: "assistant",
-        content: `Đã tính ${products.length} mặt hàng theo mức phí ${platformName} / ${categoryLabels[params.category]}. Tổng lãi ròng ước tính ${currency(totalProfit)}, biên lãi ${formatPercent(weightedMargin)}.\n\n${strategy}`,
+        content: `Đã tính ${analysis.products.length} mặt hàng, mỗi món tính như một đơn riêng với phí sàn theo đúng ngành của món đó. Bán hết trên Shopee lãi ${currency(shopee.profit)}, trên TikTok Shop lãi ${currency(tiktok.profit)}; bán mỗi món ở sàn lãi hơn thì được ${currency(analysis.bestMix.profit)}.\n\n${strategy}`,
         fileName: `loi-nhuan-${file.name.replace(/\.csv$/i, "")}.csv`,
-        csvContent,
-        csvPreview: products.slice(0, 5),
+        csvContent: toCsv(resultCsvRows(analysis)),
+        csvPreview: analysis.products.slice(0, 5).map((product) => ({
+          name: product.input.name,
+          shopeeProfit: product.results.shopee?.unitProfit ?? null,
+          tiktokProfit: product.results.tiktok?.unitProfit ?? null,
+          best: product.best ? PLATFORM_NAMES[product.best] : "—",
+        })),
+        dashboardLink: true,
       };
       setConversation([...history, assistantMessage]);
-      setStatusText("Đã phân tích bảng hàng và thêm gợi ý kế hoạch vào cuộc trò chuyện."); setStatusTone("success");
+      setStatusText("Đã phân tích bảng hàng; mở dashboard để xem chi tiết."); setStatusTone("success");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Không đọc được file CSV.";
       setConversation([...history, { role: "assistant", content: message }]);
@@ -781,11 +708,6 @@ export default function Calculator({ feeCatalog }: Props) {
     const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = fileName; link.click(); URL.revokeObjectURL(url);
   }
 
-  function buildCsvContent(products: CsvProduct[]) {
-    const header = ["Ten mon hang", "Gia ban", "Gia nhap", "So luong", "Loi nhuan rong moi mon", "Tong loi nhuan don", "Bien loi nhuan", "Gia ban de dat loi nhuan muc tieu"];
-    const lines = [header, ...products.map((row) => [row.name, row.price, row.cost, row.quantity, Math.round(row.profit), Math.round(row.profit * row.quantity), `${(row.margin * 100).toFixed(2)}%`, row.targetPrice])];
-    return "\uFEFF" + lines.map((line) => line.map(csvCell).join(",")).join("\r\n");
-  }
 
   async function writeMessage() {
     if (!result) return;
@@ -858,6 +780,7 @@ export default function Calculator({ feeCatalog }: Props) {
           <span className="brand-logo-crop"><img src="/assets/opus-profit-assistant-lockup.png" alt="Opus Profit Assistant" /></span>
         </a>
         <div className="topbar-right">
+          <Link className="mode-pill" href="/phan-tich">Phân tích bảng hàng</Link>
           <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
           <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
           <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
@@ -913,7 +836,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <span className="heading-spark" aria-hidden="true">✳</span>
               </div>
               <div className="chat-thread" role="log" aria-live="polite" aria-label="Lịch sử trò chuyện">
-                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}{turn.role === "user" && turn.fileName && <div className="chat-file-attachment"><span>CSV</span><b>{turn.fileName}</b></div>}<p>{turn.content}</p>{turn.csvPreview && <div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Giá bán</th><th>Lãi/món</th><th>Biên lãi</th><th>Giá mục tiêu</th></tr></thead><tbody>{turn.csvPreview.map((row, rowIndex) => <tr key={`${row.name}-${rowIndex}`}><td>{row.name}</td><td>{row.price === null ? "—" : currency(row.price)}</td><td>{currency(row.profit)}</td><td>{formatPercent(row.margin)}</td><td>{currency(row.targetPrice)}</td></tr>)}</tbody></table></div>}{turn.csvContent && <button className="button button-outline csv-download-button" type="button" onClick={() => downloadCsv(turn.csvContent!, turn.fileName || "loi-nhuan.csv")}>Tải CSV kết quả ↓</button>}</div>)}
+                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}{turn.role === "user" && turn.fileName && <div className="chat-file-attachment"><span>CSV</span><b>{turn.fileName}</b></div>}<p>{turn.content}</p>{turn.csvPreview && <div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Lãi/món Shopee</th><th>Lãi/món TikTok</th><th>Nên bán ở</th></tr></thead><tbody>{turn.csvPreview.map((row, rowIndex) => <tr key={`${row.name}-${rowIndex}`}><td>{row.name}</td><td>{currency(row.shopeeProfit)}</td><td>{currency(row.tiktokProfit)}</td><td>{row.best}</td></tr>)}</tbody></table></div>}{turn.csvContent && <button className="button button-outline csv-download-button" type="button" onClick={() => downloadCsv(turn.csvContent!, turn.fileName || "loi-nhuan.csv")}>Tải CSV kết quả ↓</button>}{turn.dashboardLink && <Link className="button button-primary csv-download-button" href="/phan-tich">Mở dashboard phân tích →</Link>}</div>)}
                 {isWorking && <div className="chat-typing" role="status"><span className="typing-dots">•••</span> Đang đọc thông tin và tính toán...</div>}
               </div>
               <div className="chat-compose">
