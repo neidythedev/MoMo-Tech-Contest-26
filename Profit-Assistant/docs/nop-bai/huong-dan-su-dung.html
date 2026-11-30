@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng dẫn sử dụng — Trợ lý Tính lãi thật</title>
+<style>
+  @page { size: A4; margin: 12mm 13mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #17332c; font-size: 9.6pt; line-height: 1.38; }
+  header { display: grid; grid-template-columns: 1fr 92px; gap: 14px; align-items: center; padding-bottom: 8px; border-bottom: 2px solid #187c58; }
+  h1 { margin: 0; font-size: 19pt; letter-spacing: -.02em; }
+  .sub { margin: 3px 0 6px; color: #4b5f56; }
+  .link { display: inline-block; padding: 4px 9px; border-radius: 6px; background: #e1f4e9; color: #187c58; font-size: 11pt; font-weight: 700; text-decoration: none; }
+  .note { display: block; margin-top: 4px; color: #4b5f56; font-size: 9pt; }
+  .qr { width: 92px; height: 92px; }
+  .qr img { width: 100%; height: 100%; }
+  h2 { margin: 10px 0 4px; font-size: 11.5pt; color: #187c58; }
+  p { margin: 0 0 4px; }
+  ol { margin: 0; padding-left: 18px; }
+  ol li { margin-bottom: 5px; }
+  b { color: #0f2a23; }
+  code { padding: 0 3px; border-radius: 3px; background: #f1f5f2; font-family: Consolas, monospace; font-size: 8.8pt; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; }
+  .box { padding: 6px 9px; border: 1px solid #d6e3dc; border-radius: 6px; }
+  .box b { display: block; margin-bottom: 1px; }
+  footer { margin-top: 8px; padding-top: 5px; border-top: 1px solid #d6e3dc; color: #60736c; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Trợ lý Tính lãi thật — Hướng dẫn sử dụng</h1>
+    <p class="sub">Trợ lý AI cho người bán online nhỏ trên Shopee, TikTok Shop và Facebook: biết lãi thật của từng đơn trước khi chốt. Chủ đề: <b>Trợ lý AI</b> (bán hàng, tài chính, thanh toán).</p>
+    <a class="link" href="https://mo-mo-tech-contest-26.vercel.app">https://mo-mo-tech-contest-26.vercel.app</a>
+    <span class="note">Không cần đăng nhập · dùng tốt trên máy tính và điện thoại</span>
+  </div>
+  <div class="qr"><img src="qr-link.svg" alt="Mã QR mở sản phẩm"></div>
+</header>
+
+<h2>AI làm gì</h2>
+<div class="grid3">
+  <div class="box"><b>Đọc đơn</b>Gemini đọc tin nhắn hoặc ảnh chat, điền giá, số lượng, ai trả ship; thiếu gì hỏi lại.</div>
+  <div class="box"><b>Khớp phí sàn</b>Tìm đúng dòng phí trong biểu phí chính thức cho mô tả sản phẩm; nhiều khả năng thì hỏi người bán.</div>
+  <div class="box"><b>Theo dõi biểu phí</b>Agent hằng ngày đọc PDF phí mới của Shopee/TikTok, kiểm tra rồi đề xuất cập nhật để người duyệt.</div>
+</div>
+
+<h2>Thử trong 5 phút</h2>
+<ol>
+  <li><b>Hỏi trợ lý bằng tin nhắn.</b> Ở ô “Trò chuyện với trợ lý”, gõ: <code>Bán áo khoác nữ trên Shopee giá 300k, vốn 150k, 2 cái</code>. AI điền đơn, tự tìm đúng phí ngành (Áo khoác nữ 15,5%) và trả lời lãi ròng; bảng bên phải tách từng khoản phí, giá hoà vốn, giá đạt lãi 20%. Thử thiếu thông tin, ví dụ <code>Bán son môi trên TikTok giá 180k</code>: ô giá vốn tô đỏ và trợ lý hỏi lại.</li>
+  <li><b>Đơn Facebook từ ảnh chat.</b> Bấm “+ Thêm ảnh chat”, chọn ảnh chụp một đoạn chat Messenger (có tên món, giá, số lượng, ai trả ship), hoặc gõ: <code>Facebook: khách trả 600k cho 2 áo khoác, vốn 150k/cái, shop chịu ship 30k</code>.</li>
+  <li><b>Ship và thanh toán (đơn Facebook).</b> Mở “Phí và chi phí khác”: “Ước tính phí ship” báo giá theo Giao Hàng Tiết Kiệm; khối “Khách trả khi nhận hàng hay chuyển trước qua MoMo?” cho biết mỗi đơn lãi thêm bao nhiêu nếu khách trả trước (tính cả rủi ro bom hàng). Bấm “Tải mã QR MoMo của shop” và chọn ảnh mã nhận tiền trong app MoMo của bạn: mỗi đơn có mã riêng, khách quét bằng MoMo là đúng số tiền.</li>
+  <li><b>Lưu và xem lịch sử.</b> Bấm “Lưu đơn đã chốt”, rồi mở “Đơn đã chốt” ở thanh trên cùng. Chưa có đơn thì bấm “Thêm 22 đơn mẫu” để xem lãi theo ngày, theo sàn, theo món và các nhận xét (đơn lỗ, xu hướng 7 ngày).</li>
+  <li><b>Phân tích cả bảng hàng.</b> Mở “Phân tích bảng hàng”, bấm “Dùng bảng hàng mẫu” (hoặc tải CSV: Tên món hàng, Giá nhập, Giá bán, Số lượng, % lãi mong muốn). App so Shopee với TikTok cho từng món, chỉ ra món lỗ, mỗi 100.000đ doanh thu đi đâu; thử đổi “Quảng cáo” để thấy lãi thay đổi.</li>
+</ol>
+
+<h2>Các trang khác</h2>
+<div class="grid">
+  <div class="box"><b>Cập nhật bảng phí</b>Agent tải biểu phí PDF chính thức của Shopee/TikTok mỗi ngày, kiểm tra 5 lớp, tạo đề xuất; người duyệt xác nhận mới đổi bảng phí. Xem được trạng thái và lịch sử; chạy tay cần mật khẩu quản trị.</div>
+  <div class="box"><b>So sánh phí trước / sau</b>Nhập một sản phẩm để thấy phí theo mức chung của ngành khác phí đúng sản phẩm bao nhiêu.</div>
+</div>
+
+<h2>Lưu ý</h2>
+<p>Mọi con số tính bằng công thức từ biểu phí chính thức; AI chỉ đọc đơn, chọn dòng phí và viết lời, không tự đặt số. Nếu AI đang quá tải, vẫn nhập tay vào các ô để tính. Đơn và mã QR lưu theo mã ẩn danh <code>TLT-…</code> của trình duyệt (xem ở trang Đơn đã chốt), không cần tài khoản.</p>
+
+<footer>MoMo TechDay 2026 · Trợ lý Tính lãi thật · Mã nguồn và README: xem file .zip đính kèm</footer>
+</body>
+</html>
