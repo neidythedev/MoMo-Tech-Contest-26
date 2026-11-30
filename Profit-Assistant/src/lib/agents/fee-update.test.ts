@@ -38,7 +38,7 @@ const deps = (store: FeeUpdateStore, overrides: Partial<FeeUpdateDeps> = {}): Fe
 describe("checkFeeSource", () => {
   it("file chính thức hiện tại: qua 5 lớp kiểm tra, không đổi phí, lưu làm file đang dùng", async () => {
     const { store, state } = memoryStore();
-    const report = await checkFeeSource(PDF_URL, deps(store));
+    const report = await checkFeeSource("shopee", PDF_URL, deps(store));
     expect(report.status).toBe("no_relevant_changes");
     expect(report.checks).toHaveLength(5);
     expect(report.checks.every((check) => check.passed)).toBe(true);
@@ -48,9 +48,9 @@ describe("checkFeeSource", () => {
 
   it("chạy lại với cùng file: dừng ngay ở bước so dấu vân tay", async () => {
     const { store } = memoryStore();
-    await checkFeeSource(PDF_URL, deps(store));
+    await checkFeeSource("shopee", PDF_URL, deps(store));
     const readTable = vi.fn(readShopeeFeePdf);
-    const report = await checkFeeSource(PDF_URL, deps(store, { readTable }));
+    const report = await checkFeeSource("shopee", PDF_URL, deps(store, { readTable }));
     expect(report.status).toBe("unchanged");
     expect(readTable).not.toHaveBeenCalled();
   });
@@ -58,7 +58,7 @@ describe("checkFeeSource", () => {
   it("bảng đang dùng lệch với PDF: tạo đề xuất, không tự sửa bảng phí", async () => {
     const catalog = bundledCatalog.map((row) => (row.id === "sp-0577" ? { ...row, rate: 0.15 } : row));
     const { store, state } = memoryStore(catalog);
-    const report = await checkFeeSource(PDF_URL, deps(store));
+    const report = await checkFeeSource("shopee", PDF_URL, deps(store));
     expect(report).toMatchObject({ status: "proposed", changeCount: 1 });
     expect(state.proposals?.changes).toEqual([
       expect.objectContaining({ kind: "changed", currentId: "sp-0577", oldRate: 0.15, newRate: 0.155 }),
@@ -66,31 +66,34 @@ describe("checkFeeSource", () => {
     expect(catalog.find((row) => row.id === "sp-0577")?.rate).toBe(0.15);
     expect(state.source).toBeNull();
 
-    const again = await checkFeeSource(PDF_URL, deps(store));
+    const again = await checkFeeSource("shopee", PDF_URL, deps(store));
     expect(again.status).toBe("awaiting_review");
   });
 
   it("link ngoài tên miền chính thức: không tải file", async () => {
     const download = vi.fn(async () => pdfBytes);
-    const report = await checkFeeSource("https://blog.example.com/phi.pdf", deps(memoryStore().store, { download }));
+    const report = await checkFeeSource("shopee", "https://blog.example.com/phi.pdf", deps(memoryStore().store, { download }));
     expect(report.status).toBe("failed_checks");
     expect(download).not.toHaveBeenCalled();
   });
 
   it("không tải được hoặc không phải PDF hoặc không đọc được bảng: báo rõ, không đề xuất", async () => {
     const failingDownload = await checkFeeSource(
+      "shopee",
       PDF_URL,
       deps(memoryStore().store, { download: async () => Promise.reject(new Error("timeout")) }),
     );
     expect(failingDownload).toMatchObject({ status: "error", message: expect.stringContaining("timeout") });
 
     const html = await checkFeeSource(
+      "shopee",
       PDF_URL,
       deps(memoryStore().store, { download: async () => new TextEncoder().encode("<html></html>") }),
     );
     expect(html.status).toBe("failed_checks");
 
     const unreadable = await checkFeeSource(
+      "shopee",
       PDF_URL,
       deps(memoryStore().store, { readTable: async () => Promise.reject(new Error("không có cột ngành")) }),
     );

@@ -5,77 +5,38 @@
  * mỗi dòng dữ liệu bắt đầu bằng số thứ tự. Cột được xác định theo vị trí chữ "Ngành hàng cấp 2/3"
  * trên trang, ô chữ xuống dòng được gộp theo khoảng giữa hai số thứ tự liền nhau.
  */
-import { getDocumentProxy, getMeta } from "unpdf";
-
-export interface PdfFeeRow {
-  /** Số thứ tự trong file (1, 2, 3...). */
-  stt: number;
-  level1: string;
-  level2: string;
-  /** Rỗng khi phí áp dụng ở cấp 2. */
-  level3: string;
-  /** Phân số: 0.155 = 15,5%. */
-  rate: number;
-}
-
-export interface PdfFeeTable {
-  /** Tiêu đề trong thông tin file, ví dụ "Shopee non-Mall_Phi Co Dinh tu 23.05.2026". */
-  title: string;
-  /** Ngày áp dụng ghi ở tiêu đề cột, dạng YYYY-MM-DD. */
-  effectiveFrom: string;
-  rows: PdfFeeRow[];
-}
-
-/** File không có cấu trúc bảng phí như mong đợi. */
-export class FeeTableFormatError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "FeeTableFormatError";
-  }
-}
-
-interface TextCell {
-  x: number;
-  y: number;
-  text: string;
-}
+import {
+  FeeTableFormatError,
+  parseRate,
+  RATE_TEXT,
+  readPdfText,
+  type PdfFeeRow,
+  type PdfFeeTable,
+  type TextCell,
+} from "./pdf-table";
 
 const LEVEL2_HEADER = "Ngành hàng cấp 2";
 const LEVEL3_HEADER = "Ngành hàng cấp 3";
 const HEADER_TEXT = /STT|Ngành hàng|Phí cố định|áp dụng|thuế|GTGT|\d{2}\/\d{2}\/\d{4}/;
 const DATE_TEXT = /(\d{2})\/(\d{2})\/(\d{4})/;
 const ROW_START = /^(\d+)\s*(.*)$/;
-const RATE_TEXT = /^(\d+(?:\.\d+)?)%$/;
 /** Khoảng đệm khi so vị trí cột (đơn vị điểm PDF). */
 const COLUMN_TOLERANCE = 5;
 
 export async function readShopeeFeePdf(bytes: Uint8Array): Promise<PdfFeeTable> {
-  // pdf.js chiếm (detach) vùng nhớ được truyền vào; dùng bản sao để dữ liệu của người gọi còn nguyên.
-  const pdf = await getDocumentProxy(bytes.slice());
-  const { info } = await getMeta(pdf);
-  const title = typeof info?.Title === "string" ? info.Title : "";
-
+  const { title, pages } = await readPdfText(bytes);
   const rows: PdfFeeRow[] = [];
   let effectiveFrom: string | null = null;
 
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-    const page = await pdf.getPage(pageNumber);
-    const { items } = await page.getTextContent();
-    const cells: TextCell[] = items
-      .filter((item) => "str" in item && item.str.trim() !== "")
-      .map((item) => {
-        const { str, transform } = item as { str: string; transform: number[] };
-        return { x: transform[4], y: transform[5], text: str.trim() };
-      });
-
-    const page_ = readPage(cells, pageNumber);
-    effectiveFrom ??= page_.effectiveFrom;
-    rows.push(...page_.rows);
-  }
+  pages.forEach((cells, index) => {
+    const page = readPage(cells, index + 1);
+    effectiveFrom ??= page.effectiveFrom;
+    rows.push(...page.rows);
+  });
 
   if (!effectiveFrom) throw new FeeTableFormatError("Không tìm thấy ngày áp dụng trong tiêu đề bảng.");
   assertSequential(rows);
-  return { title, effectiveFrom, rows };
+  return { title, effectiveFrom, isStandardSeller: /non[\s_-]?mall/i.test(title), rows };
 }
 
 function readPage(cells: TextCell[], pageNumber: number) {
@@ -117,8 +78,8 @@ function readPage(cells: TextCell[], pageNumber: number) {
         .trim();
 
     const first = ROW_START.exec(column(-Infinity, level2X));
-    const rate = RATE_TEXT.exec(column(rateX, Infinity));
-    if (!first || !rate) {
+    const rate = parseRate(column(rateX, Infinity));
+    if (!first || rate === null) {
       throw new FeeTableFormatError(`Trang ${pageNumber}: không đọc được dòng bắt đầu "${anchor.text}".`);
     }
     return {
@@ -126,7 +87,7 @@ function readPage(cells: TextCell[], pageNumber: number) {
       level1: first[2],
       level2: column(level2X, level3X),
       level3: column(level3X, rateX),
-      rate: Number((Number(rate[1]) / 100).toFixed(6)),
+      rate,
     };
   });
 

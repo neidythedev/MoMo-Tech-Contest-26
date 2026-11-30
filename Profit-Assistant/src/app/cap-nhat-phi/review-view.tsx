@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import type { FeeAnnouncementSearch } from "@/lib/agents/fee-announcements";
+import type { CatalogPlatform } from "@/lib/fees/catalog";
 import type { FeeCheckReport, FeeCheckStatus, FeeSource } from "@/lib/fees/updates/types";
 import type { FeeCheckLog, PendingFeeChange } from "@/lib/fees/updates/store";
 import "./review.css";
@@ -28,19 +29,22 @@ const KIND_LABELS: Record<PendingFeeChange["kind"], string> = {
 
 const TOKEN_KEY = "fee-admin-token";
 
+const PLATFORM_LABELS: Record<CatalogPlatform, string> = { shopee: "Shopee", tiktok: "TikTok Shop" };
+
 const percent = (rate: number | null) =>
   rate === null ? "—" : `${(rate * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
 const label = (change: PendingFeeChange) =>
   [change.level1, change.level2, change.level3].filter(Boolean).join(" › ");
 
-async function loadStatus(): Promise<Status> {
-  const response = await fetch("/api/fees/updates", { cache: "no-store" });
+async function loadStatus(platform: CatalogPlatform): Promise<Status> {
+  const response = await fetch(`/api/fees/updates?platform=${platform}`, { cache: "no-store" });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error ?? "Không đọc được tình trạng cập nhật phí.");
   return data as Status;
 }
 
 export default function ReviewView() {
+  const [platform, setPlatform] = useState<CatalogPlatform>("shopee");
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
@@ -52,16 +56,16 @@ export default function ReviewView() {
 
   useEffect(() => {
     let active = true;
-    loadStatus()
+    loadStatus(platform)
       .then((loaded) => active && setStatus(loaded))
       .catch((error: Error) => active && setMessage(error.message));
     return () => {
       active = false;
     };
-  }, []);
+  }, [platform]);
 
   async function refresh() {
-    setStatus(await loadStatus());
+    setStatus(await loadStatus(platform));
     setSelected(new Set());
   }
 
@@ -97,7 +101,7 @@ export default function ReviewView() {
   async function runCheck(url?: string) {
     const result = await adminCall<FeeCheckReport>(
       "/api/fees/updates/check",
-      url ? { url } : {},
+      { platform, url },
       "Agent đang tải và đọc file biểu phí (có thể mất vài chục giây)...",
     );
     if (result) {
@@ -118,13 +122,23 @@ export default function ReviewView() {
   async function review(approve: number[], reject: number[]) {
     const result = await adminCall<{ approved: number; rejected: number }>(
       "/api/fees/updates/review",
-      { approve, reject },
+      { platform, approve, reject },
       "Đang áp dụng...",
     );
     if (result) {
       setMessage(`Đã duyệt ${result.approved}, bỏ qua ${result.rejected} đề xuất.`);
       await refresh();
     }
+  }
+
+  function switchPlatform(next: CatalogPlatform) {
+    if (next === platform) return;
+    setPlatform(next);
+    setStatus(null);
+    setReport(null);
+    setSearch(null);
+    setSelected(new Set());
+    setMessage("");
   }
 
   function onSubmitUrl(event: FormEvent) {
@@ -153,12 +167,20 @@ export default function ReviewView() {
 
       <main className="page-wrap">
         <div className="hero-copy">
-          <p className="eyebrow">AGENT CẬP NHẬT PHÍ <span>•</span> SHOPEE · SHOP THƯỜNG</p>
+          <p className="eyebrow">AGENT CẬP NHẬT PHÍ <span>•</span> {PLATFORM_LABELS[platform].toUpperCase()} · SHOP THƯỜNG</p>
           <h1>Cập nhật bảng phí</h1>
           <p className="hero-description">
             Agent tải biểu phí chính thức của sàn, kiểm tra 5 lớp rồi so với bảng đang dùng. Mọi thay đổi chỉ là
             <b> đề xuất</b>: phải có người duyệt thì bảng phí mới đổi.
           </p>
+        </div>
+
+        <div className="review-tabs" role="tablist">
+          {(Object.keys(PLATFORM_LABELS) as CatalogPlatform[]).map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={key === platform} className={key === platform ? "button button-primary" : "button button-outline"} disabled={busy} onClick={() => switchPlatform(key)}>
+              {PLATFORM_LABELS[key]}
+            </button>
+          ))}
         </div>
 
         {status && !status.configured && (
@@ -189,11 +211,13 @@ export default function ReviewView() {
               </label>
               <div className="review-actions">
                 <button className="button button-primary" type="button" disabled={busy} onClick={() => void runCheck()}>
-                  Kiểm tra lại file đang dùng
+                  {platform === "tiktok" ? "Tìm file biểu phí mới nhất trên TikTok" : "Kiểm tra lại file đang dùng"}
                 </button>
-                <button className="button button-outline" type="button" disabled={busy} onClick={() => void findAnnouncements()}>
-                  ✦ Tìm thông báo phí mới (Gemini)
-                </button>
+                {platform === "shopee" && (
+                  <button className="button button-outline" type="button" disabled={busy} onClick={() => void findAnnouncements()}>
+                    ✦ Tìm thông báo phí mới (Gemini)
+                  </button>
+                )}
               </div>
               <form className="review-url" onSubmit={onSubmitUrl}>
                 <input
@@ -201,7 +225,7 @@ export default function ReviewView() {
                   type="url"
                   value={sourceUrl}
                   onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="Dán link PDF biểu phí mới (từ thông báo trong Kênh Người Bán Shopee)"
+                  placeholder={`Dán link PDF biểu phí mới của ${PLATFORM_LABELS[platform]}`}
                 />
                 <button className="button button-outline" type="submit" disabled={busy || !sourceUrl.trim()}>
                   Kiểm tra link này

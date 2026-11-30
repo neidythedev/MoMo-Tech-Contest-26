@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { bundledCatalog, findCatalogRows } from "@/lib/fees/catalog";
-import { FeeTableFormatError, readShopeeFeePdf } from "./shopee-pdf";
+import { FeeTableFormatError } from "./pdf-table";
+import { readShopeeFeePdf } from "./shopee-pdf";
 
 const fixture = () =>
   new Uint8Array(

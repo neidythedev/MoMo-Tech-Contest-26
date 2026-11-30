@@ -8,7 +8,7 @@ import {
   checkTableShape,
 } from "./checks";
 import { diffFeeRows, rowKey } from "./diff";
-import type { PdfFeeRow, PdfFeeTable } from "./shopee-pdf";
+import type { PdfFeeRow, PdfFeeTable } from "./pdf-table";
 
 const catalogRow = (id: string, level2: string, level3: string, rate: number): FeeCatalogRow => ({
   id,
@@ -30,9 +30,10 @@ const pdfRow = (stt: number, level1: string, level2: string, level3: string, rat
   level3,
   rate,
 });
-const table = (rows: PdfFeeRow[], title = "Shopee non-Mall_Phi Co Dinh", effectiveFrom = "2026-12-01"): PdfFeeTable => ({
-  title,
+const table = (rows: PdfFeeRow[], isStandardSeller = true, effectiveFrom = "2026-12-01"): PdfFeeTable => ({
+  title: "Biểu phí",
   effectiveFrom,
+  isStandardSeller,
   rows,
 });
 
@@ -70,11 +71,13 @@ describe("diffFeeRows", () => {
 });
 
 describe("checks", () => {
-  it("chỉ nhận link https của tên miền Shopee", () => {
-    expect(checkHost("https://mms.file.susercontent.com/api/v4/x").passed).toBe(true);
-    expect(checkHost("http://mms.file.susercontent.com/x").passed).toBe(false);
-    expect(checkHost("https://blog.example.com/phi-shopee.pdf").passed).toBe(false);
-    expect(checkHost("không phải link").passed).toBe(false);
+  it("chỉ nhận link https của tên miền chính thức đúng sàn", () => {
+    expect(checkHost("https://mms.file.susercontent.com/api/v4/x", "shopee").passed).toBe(true);
+    expect(checkHost("http://mms.file.susercontent.com/x", "shopee").passed).toBe(false);
+    expect(checkHost("https://blog.example.com/phi-shopee.pdf", "shopee").passed).toBe(false);
+    expect(checkHost("không phải link", "shopee").passed).toBe(false);
+    expect(checkHost("https://p16-oec-university-file-sign-sg.ibyteimg.com/x.pdf", "tiktok").passed).toBe(true);
+    expect(checkHost("https://mms.file.susercontent.com/api/v4/x", "tiktok").passed).toBe(false);
   });
 
   it("nhận diện PDF theo chữ ký đầu file", () => {
@@ -89,10 +92,10 @@ describe("checks", () => {
     expect(checkTableShape(table([...many, pdfRow(1_001, "A", "B", "x", 1.2)])).passed).toBe(false);
   });
 
-  it("chỉ nhận bảng non-Mall và không cũ hơn bảng đang dùng", () => {
+  it("chỉ nhận bảng shop thường và không cũ hơn bảng đang dùng", () => {
     expect(checkAudienceAndDate(table([]), "2026-05-23").passed).toBe(true);
-    expect(checkAudienceAndDate(table([], "Shopee Mall_Phi Co Dinh"), "2026-05-23").passed).toBe(false);
-    expect(checkAudienceAndDate(table([], "Shopee non-Mall", "2026-01-01"), "2026-05-23").passed).toBe(false);
+    expect(checkAudienceAndDate(table([], false), "2026-05-23").passed).toBe(false);
+    expect(checkAudienceAndDate(table([], true, "2026-01-01"), "2026-05-23").passed).toBe(false);
   });
 
   it("đòi ít nhất 80% ngành đang dùng còn trong bảng mới", () => {

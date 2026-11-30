@@ -90,3 +90,5 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+.review-tabs { display: flex; gap: 8px; margin: 0 0 16px; }

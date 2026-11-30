@@ -4,7 +4,7 @@
  * không theo số thứ tự vì sàn có thể đánh số lại.
  */
 import type { CatalogCategory, FeeCatalogRow } from "@/lib/fees/catalog";
-import type { PdfFeeRow } from "./shopee-pdf";
+import type { PdfFeeRow } from "./pdf-table";
 
 export type FeeChangeKind = "changed" | "added" | "removed";
 

@@ -1,10 +1,10 @@
 /**
  * 5 lớp kiểm tra một nguồn bảng phí trước khi tạo đề xuất. Không qua đủ thì không đề xuất gì.
- * Hiện hỗ trợ Shopee (người bán không thuộc Mall).
+ * Áp dụng cho Shopee và TikTok Shop (phí của shop thường).
  */
-import type { FeeCatalogRow } from "@/lib/fees/catalog";
+import type { CatalogPlatform, FeeCatalogRow } from "@/lib/fees/catalog";
 import { rowKey } from "./diff";
-import type { PdfFeeTable } from "./shopee-pdf";
+import type { PdfFeeTable } from "./pdf-table";
 
 export interface CheckResult {
   label: string;
@@ -12,13 +12,16 @@ export interface CheckResult {
   detail: string;
 }
 
-/** Tên miền Shopee dùng cho trang hướng dẫn người bán và file đính kèm. */
-export const ALLOWED_SHOPEE_HOSTS = ["banhang.shopee.vn", "mms.file.susercontent.com"] as const;
+/** Tên miền chính thức: trang hướng dẫn người bán và nơi sàn để file đính kèm. */
+export const ALLOWED_HOSTS: Record<CatalogPlatform, readonly string[]> = {
+  shopee: ["banhang.shopee.vn", "mms.file.susercontent.com"],
+  tiktok: ["seller-vn.tiktok.com", "p16-oec-university-file-sign-sg.ibyteimg.com"],
+};
 
 const MIN_ROWS = 1_000;
 const MIN_OVERLAP = 0.8;
 
-export function checkHost(url: string): CheckResult {
+export function checkHost(url: string, platform: CatalogPlatform): CheckResult {
   const label = "Tên miền chính thức của sàn";
   let host = "";
   try {
@@ -27,11 +30,12 @@ export function checkHost(url: string): CheckResult {
   } catch {
     return { label, passed: false, detail: "Link không hợp lệ." };
   }
-  const passed = (ALLOWED_SHOPEE_HOSTS as readonly string[]).includes(host);
+  const allowed = ALLOWED_HOSTS[platform];
+  const passed = allowed.includes(host);
   return {
     label,
     passed,
-    detail: passed ? host : `"${host || url}" không thuộc danh sách cho phép (${ALLOWED_SHOPEE_HOSTS.join(", ")}).`,
+    detail: passed ? host : `"${host || url}" không thuộc danh sách cho phép (${allowed.join(", ")}).`,
   };
 }
 
@@ -57,12 +61,11 @@ export function checkTableShape(table: PdfFeeTable): CheckResult {
   };
 }
 
-/** Bảng của người bán không thuộc Mall, và không cũ hơn bảng đang dùng. */
+/** Bảng phí của shop thường (không phải Mall), và không cũ hơn bảng đang dùng. */
 export function checkAudienceAndDate(table: PdfFeeTable, currentEffectiveFrom: string): CheckResult {
-  const isNonMall = /non[\s_-]?mall/i.test(table.title);
   const isNotOlder = table.effectiveFrom >= currentEffectiveFrom;
   const problems = [
-    !isNonMall && `tiêu đề "${table.title || "(trống)"}" không ghi non-Mall`,
+    !table.isStandardSeller && `"${table.title || "(không có tiêu đề)"}" không phải bảng phí shop thường`,
     !isNotOlder && `áp dụng từ ${table.effectiveFrom}, cũ hơn bảng đang dùng (${currentEffectiveFrom})`,
   ].filter(Boolean);
   return {

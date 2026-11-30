@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { CatalogPlatformSchema } from "@/lib/fees/catalog";
 import { errorResponse, readJson, requireAdmin } from "@/lib/http";
 import { requireDatabase } from "@/lib/fees/updates/service";
 import { reviewFeeProposals } from "@/lib/fees/updates/store";
 
 const ReviewRequestSchema = z
   .object({
+    platform: CatalogPlatformSchema,
     approve: z.array(z.number().int().positive()).max(5_000).default([]),
     reject: z.array(z.number().int().positive()).max(5_000).default([]),
   })
@@ -16,8 +18,8 @@ const ReviewRequestSchema = z
 export async function POST(request: Request): Promise<Response> {
   try {
     requireAdmin(request);
-    const decision = ReviewRequestSchema.parse(await readJson(request));
-    return Response.json(await reviewFeeProposals(requireDatabase(), "shopee", decision));
+    const { platform, ...decision } = ReviewRequestSchema.parse(await readJson(request));
+    return Response.json(await reviewFeeProposals(requireDatabase(), platform, decision));
   } catch (error) {
     return errorResponse(error);
   }
