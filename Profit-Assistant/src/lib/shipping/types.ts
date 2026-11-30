@@ -16,10 +16,13 @@ export const ShippingQuoteRequestSchema = z.object({
 export type ShippingQuoteRequest = z.infer<typeof ShippingQuoteRequestSchema>;
 
 export interface ShippingQuote {
-  /** Phí giao hàng (đồng). */
+  /** Cước giao hàng chưa gồm phụ phí (đồng). */
   fee: number;
+  /** Phụ phí, ví dụ phụ phí xăng dầu (đồng). */
+  surchargeFee: number;
   /** Phí khai giá/bảo hiểm (đồng). */
   insuranceFee: number;
+  /** Tổng shop phải trả hãng vận chuyển = cước + phụ phí + khai giá. */
   total: number;
   /** "ghtk": giá thật từ API GHTK. "estimate": giá tạm tính trong app. */
   source: "ghtk" | "estimate";

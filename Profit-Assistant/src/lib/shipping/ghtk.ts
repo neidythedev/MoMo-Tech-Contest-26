@@ -5,25 +5,30 @@ import type { ShippingQuote, ShippingQuoteRequest } from "./types";
 export const GHTK_FEE_URL = "https://services.giaohangtietkiem.vn/services/shipment/fee";
 const TIMEOUT_MS = 10_000;
 
+/**
+ * Theo phản hồi thật (30/11/2026): `fee` là tổng đã gồm phụ phí (extFees) và phí khai giá,
+ * `ship_fee_only` là cước gốc. Trường `delivery` trả false cả với địa chỉ hợp lệ nên không dùng.
+ */
 const GhtkFeeResponseSchema = z.looseObject({
   success: z.boolean(),
   message: z.string().optional(),
   fee: z
     .looseObject({
       fee: z.number().nonnegative(),
+      ship_fee_only: z.number().nonnegative().optional(),
       insurance_fee: z.number().nonnegative().optional(),
-      delivery: z.boolean().optional(),
     })
+    .nullable()
     .optional(),
 });
 
 export interface GhtkCredentials {
   token: string;
-  /** Header X-Client-Source (mã shop/mã đối tác), nếu GHTK yêu cầu. */
+  /** Header X-Client-Source (mã shop). Thử thật thì GHTK không bắt buộc. */
   clientSource?: string;
 }
 
-/** GHTK trả lời rõ ràng là không tính được (sai địa chỉ, không giao tới). Không nên thay bằng giá tạm tính. */
+/** GHTK trả lời rõ ràng là không tính được (sai địa chỉ...). Không nên thay bằng giá tạm tính. */
 export class GhtkRejectedError extends Error {}
 
 export async function fetchGhtkQuote(
@@ -51,14 +56,18 @@ export async function fetchGhtkQuote(
   if (!response.ok) throw new Error(`GHTK trả mã ${response.status}`);
 
   const data = GhtkFeeResponseSchema.parse(await response.json());
-  if (!data.success || !data.fee) throw new GhtkRejectedError(data.message || "GHTK không tính được phí cho địa chỉ này.");
-  if (data.fee.delivery === false) throw new GhtkRejectedError("GHTK chưa giao tới địa chỉ nhận này.");
+  if (!data.success || !data.fee) {
+    throw new GhtkRejectedError(data.message || "GHTK không tính được phí: kiểm tra lại tên tỉnh và phường/xã.");
+  }
 
+  const total = data.fee.fee;
   const insuranceFee = data.fee.insurance_fee ?? 0;
+  const fee = data.fee.ship_fee_only ?? total - insuranceFee;
   return {
-    fee: data.fee.fee,
+    fee,
+    surchargeFee: Math.max(0, total - fee - insuranceFee),
     insuranceFee,
-    total: data.fee.fee + insuranceFee,
+    total,
     source: "ghtk",
     note: "Giá từ API Giao Hàng Tiết Kiệm, đi đường bộ.",
   };

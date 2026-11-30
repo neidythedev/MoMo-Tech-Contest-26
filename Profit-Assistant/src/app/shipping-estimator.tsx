@@ -79,7 +79,11 @@ export default function ShippingEstimator({ orderValue, onApply }: Props) {
         <div className="ship-estimator-result" role="status">
           <p>
             <b>{money(quote.total)}</b>
-            {quote.insuranceFee > 0 && <> (ship {money(quote.fee)} + khai giá {money(quote.insuranceFee)})</>}
+            <span>
+              (cước {money(quote.fee)}
+              {quote.surchargeFee > 0 && <> + phụ phí {money(quote.surchargeFee)}</>}
+              {quote.insuranceFee > 0 && <> + khai giá {money(quote.insuranceFee)}</>})
+            </span>
             <span className={quote.source === "ghtk" ? "ship-source ship-source-live" : "ship-source"}>{quote.source === "ghtk" ? "GHTK" : "Tạm tính"}</span>
           </p>
           <small>{quote.note}</small>

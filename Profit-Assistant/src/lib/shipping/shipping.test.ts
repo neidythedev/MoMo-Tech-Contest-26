@@ -23,22 +23,26 @@ describe("estimateShipping", () => {
     expect(normalizeProvince("Tỉnh Bắc Ninh")).toBe("bắc ninh");
   });
 
-  it("cộng thêm theo từng nấc 500g, khác tỉnh đắt hơn cùng tỉnh", () => {
-    const other = estimateShipping(request);
-    expect(other).toMatchObject({ source: "estimate", fee: 30_000 + 2 * 5_000, insuranceFee: 0 });
-    const same = estimateShipping({ ...request, province: "TP. Hồ Chí Minh", weightGrams: 500 });
-    expect(same.fee).toBe(22_000);
+  it("khớp giá GHTK thật đã lấy mẫu (30/11/2026, gửi từ TP.HCM)", () => {
+    // GHTK: HCM → Hà Nội 500g = 30.000 + 1.905 phụ phí; 2kg = 45.000 + 2.857.
+    expect(estimateShipping({ ...request, weightGrams: 500 })).toMatchObject({ fee: 30_000, surchargeFee: 1_905, total: 31_905 });
+    expect(estimateShipping({ ...request, weightGrams: 2_000 })).toMatchObject({ fee: 45_000, surchargeFee: 2_858 });
+    // GHTK: nội tỉnh HCM đến 3kg = 22.000 + 1.397; 5kg = 32.000.
+    const same = estimateShipping({ ...request, province: "TP. Hồ Chí Minh", weightGrams: 3_000 });
+    expect(same).toMatchObject({ source: "estimate", fee: 22_000, surchargeFee: 1_397, insuranceFee: 0 });
     expect(same.note).toContain("cùng tỉnh");
+    expect(estimateShipping({ ...request, province: "TP. Hồ Chí Minh", weightGrams: 5_000 }).fee).toBe(32_000);
   });
 });
 
 describe("fetchGhtkQuote", () => {
-  it("gửi đúng tham số, header và cộng phí khai giá", async () => {
+  it("gửi đúng tham số, header và tách cước, phụ phí, khai giá như phản hồi thật", async () => {
+    // Phản hồi thật: fee là tổng đã gồm phụ phí xăng dầu và khai giá; delivery = false dù địa chỉ hợp lệ.
     const fetchImpl = vi.fn(async () =>
-      jsonResponse({ success: true, message: "", fee: { name: "area1", fee: 30_400, insurance_fee: 15_000, delivery: true } }),
+      jsonResponse({ success: true, fee: { name: "special1", fee: 56_905, ship_fee_only: 30_000, insurance_fee: 25_000, delivery: false } }),
     );
     const quote = await fetchGhtkQuote(request, { token: "t", clientSource: "S1" }, fetchImpl as typeof fetch);
-    expect(quote).toMatchObject({ source: "ghtk", fee: 30_400, insuranceFee: 15_000, total: 45_400 });
+    expect(quote).toMatchObject({ source: "ghtk", fee: 30_000, surchargeFee: 1_905, insuranceFee: 25_000, total: 56_905 });
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     const parsed = new URL(url);
@@ -55,10 +59,9 @@ describe("fetchGhtkQuote", () => {
   });
 
   it("phân biệt GHTK từ chối địa chỉ với lỗi token", async () => {
-    const reject = async () => jsonResponse({ success: false, message: "Địa chỉ không hợp lệ" });
-    await expect(fetchGhtkQuote(request, { token: "t" }, reject as typeof fetch)).rejects.toBeInstanceOf(GhtkRejectedError);
-    const noDelivery = async () => jsonResponse({ success: true, fee: { fee: 30_000, delivery: false } });
-    await expect(fetchGhtkQuote(request, { token: "t" }, noDelivery as typeof fetch)).rejects.toBeInstanceOf(GhtkRejectedError);
+    // Phản hồi thật với tỉnh không tồn tại.
+    const reject = async () => jsonResponse({ success: false, fee: null, message: "", log_id: "x" });
+    await expect(fetchGhtkQuote(request, { token: "t" }, reject as typeof fetch)).rejects.toThrow("kiểm tra lại tên tỉnh");
     const forbidden = async () => new Response("", { status: 403 });
     await expect(fetchGhtkQuote(request, { token: "t" }, forbidden as typeof fetch)).rejects.toThrow("token GHTK");
   });
