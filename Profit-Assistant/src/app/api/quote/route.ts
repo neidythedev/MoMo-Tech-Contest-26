@@ -18,6 +18,9 @@ const ExtractedFieldsSchema = z.object({
   shopDiscount: z.number().nonnegative().nullable(),
   targetMargin: z.number().min(0).max(0.8).nullable(),
   productName: z.string().max(120).nullable(),
+  customerShipping: z.number().nonnegative().max(10_000_000).nullable(),
+  shopShipping: z.number().nonnegative().max(10_000_000).nullable(),
+  codFee: z.number().nonnegative().max(10_000_000).nullable(),
 });
 
 const QuoteActionSchema = z.discriminatedUnion("action", [
@@ -53,6 +56,9 @@ const extractionResponseSchema = {
     shopDiscount: { type: "NUMBER", nullable: true },
     targetMargin: { type: "NUMBER", nullable: true },
     productName: { type: "STRING", nullable: true },
+    customerShipping: { type: "NUMBER", nullable: true },
+    shopShipping: { type: "NUMBER", nullable: true },
+    codFee: { type: "NUMBER", nullable: true },
   },
   required: [
     "platform",
@@ -64,6 +70,9 @@ const extractionResponseSchema = {
     "shopDiscount",
     "targetMargin",
     "productName",
+    "customerShipping",
+    "shopShipping",
+    "codFee",
   ],
 };
 
@@ -93,6 +102,13 @@ export async function POST(request: Request): Promise<Response> {
           "Với Facebook, unitPrice là giá shop đang chào và customerOffer là giá khách trả; với sàn thì customerOffer là null.",
           "targetMargin là tỷ lệ thập phân: 20% trả về 0.2. Nếu không nói nền tảng thì platform là null.",
           "category chọn thoi_trang, van_phong_pham, sac_dep, khac hoặc null.",
+          [
+            "Phí ship (đồng, cho cả đơn):",
+            "- customerShipping: tiền ship khách trả. Câu 'khách trả ship' mà không có số tiền thì null.",
+            "- shopShipping: tiền ship shop chịu hoặc bù cho khách (freeship, trợ ship, shop trả ship). 'Freeship' mà không có số tiền thì null.",
+            "- Nếu chỉ nói 'ship 30k' mà không rõ ai trả thì để cả hai null.",
+            "- codFee: phí thu hộ COD bằng đồng. Chỉ nói phần trăm thì null.",
+          ].join("\n"),
           `Tin nhắn:\n${action.message || "Đọc thông tin đơn hàng trong ảnh hội thoại này."}`,
           ].join("\n\n") },
           ...(action.image ? [{ inlineData: { mimeType: action.image.mimeType, data: action.image.data } }] : []),

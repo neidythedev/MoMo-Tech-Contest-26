@@ -93,11 +93,13 @@ export function scoreRows(query: string, rows: readonly FeeCatalogRow[]): Scored
     .sort((a, b) => b.recall - a.recall || b.precision - a.precision);
 }
 
+/** `catalog`: bảng phí đang dùng (đã duyệt), xem fees/store.ts. */
 export async function matchFeeRow(
   request: FeeMatchRequest,
+  catalog: readonly FeeCatalogRow[],
   pickRow: RowPicker,
 ): Promise<FeeMatchResult> {
-  const pool = findCatalogRows({ platform: request.platform, category: request.category });
+  const pool = findCatalogRows(catalog, { platform: request.platform, category: request.category });
   const scored = scoreRows(request.query, pool);
   if (scored.length === 0) return matchByGroup(request, pool, pickRow);
 
@@ -113,7 +115,7 @@ export async function matchFeeRow(
 
   const candidates = scored.slice(0, MAX_AI_CANDIDATES).map((scoredRow) => scoredRow.row);
   const picked = await safePick(pickRow, request.query, candidates);
-  return picked ? matched("ai", [picked]) : fallback(request);
+  return picked ? matched("ai", [picked]) : fallback(request, pool);
 }
 
 /** No keyword hit: let the AI choose a level-2 group, then a row if the group has several rates. */
@@ -125,7 +127,7 @@ async function matchByGroup(
   const groups = Map.groupBy(pool, (row) => `${row.level1}|${row.level2}`);
   const representatives = [...groups.values()].map((rows) => ({ ...rows[0], level3: "" }));
   const pickedGroup = await safePick(pickRow, request.query, representatives);
-  if (!pickedGroup) return fallback(request);
+  if (!pickedGroup) return fallback(request, pool);
 
   const groupRows = groups.get(`${pickedGroup.level1}|${pickedGroup.level2}`) ?? [];
   if (hasSingleRate(groupRows)) return matched("ai", groupRows);
@@ -170,11 +172,10 @@ function ambiguous(rows: readonly FeeCatalogRow[]): FeeMatchResult {
   };
 }
 
-function fallback(request: FeeMatchRequest): FeeMatchResult {
+/** `pool`: các dòng của đúng sàn (và ngành, nếu biết) đã dùng để khớp. */
+function fallback(request: FeeMatchRequest, pool: readonly FeeCatalogRow[]): FeeMatchResult {
   if (request.category) {
-    const summary = summarizeRates(
-      findCatalogRows({ platform: request.platform, category: request.category }),
-    );
+    const summary = summarizeRates(pool);
     if (summary) {
       return { status: "estimate", label: "uoc_tinh", category: request.category, summary };
     }

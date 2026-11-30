@@ -25,6 +25,8 @@ type FeeIndustryRow = {
 };
 
 type Props = { feeCatalog: FeeCatalogRow[] };
+/** Dòng phí mẫu khi mở trang: áo khoác nữ trên Shopee. */
+const INITIAL_FEE_ID = "sp-0577";
 type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string; fileName?: string; csvContent?: string; csvPreview?: CsvProduct[] };
 type CsvProduct = { name: string; price: number | null; cost: number; quantity: number; margin: number; profit: number; targetPrice: number | null };
 
@@ -163,6 +165,20 @@ function findMissingFields(
   return required.filter((field) => !fields[field]);
 }
 
+/** Nhắc phần ship: Facebook shop tự gửi hàng nên ship ảnh hưởng thẳng tới lãi. */
+function shippingNote(
+  fields: { customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null },
+  params: OrderCalculationInput,
+): string {
+  const read: string[] = [];
+  if (fields.customerShipping != null) read.push(`khách trả ship ${currency(fields.customerShipping)}`);
+  if (fields.shopShipping != null) read.push(`shop chịu ship ${currency(fields.shopShipping)}`);
+  if (fields.codFee != null) read.push(`phí COD ${currency(fields.codFee)}`);
+  if (read.length > 0) return ` Phần ship mình đọc được: ${read.join(", ")}.`;
+  if (params.platform !== "facebook") return "";
+  return ` Tin nhắn chưa nói ai trả ship nên mình đang để ship shop chịu ${currency(params.shopShipping)} và phí COD ${currency(params.codFee)}; sửa ở mục “Phí và chi phí khác” nếu khác.`;
+}
+
 function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
   return `Với giá sau khuyến mãi ${currency(result.salePricePerUnit)} mỗi sản phẩm, shop còn lãi khoảng ${currency(Math.round(result.unitProfit))}/sản phẩm. Giá hòa vốn ước tính ${currency(result.breakEvenPrice)}. Để đạt biên lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${currency(result.targetPrice)}. Mức này được tính theo giả định phí và chi phí bạn đang chọn.`;
 }
@@ -243,13 +259,15 @@ function RateField({
 }
 
 export default function Calculator({ feeCatalog }: Props) {
-  const initialFee = feeCatalog.find((row) => row.id === "sp-0577");
+  const initialFee = feeCatalog.find((row) => row.id === INITIAL_FEE_ID);
   const [params, setParams] = useState({
     ...initialParams,
     platformFeeRate: initialFee?.rate ?? initialParams.platformFeeRate,
   });
   const [productName, setProductName] = useState("Áo khoác nữ");
   const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
+  /** Bảng phí đang dùng: bản đóng gói sẵn, rồi đổi sang bảng đã duyệt trong database khi tải xong. */
+  const [catalog, setCatalog] = useState(feeCatalog);
   /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
   const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
   const [missingFields, setMissingFields] = useState<OrderField[]>([]);
@@ -274,8 +292,8 @@ export default function Calculator({ feeCatalog }: Props) {
   const userEditedRef = useRef(false);
 
   const matchingFees = useMemo(
-    () => feeCatalog.filter((row) => row.platform === params.platform && row.category === params.category),
-    [feeCatalog, params.platform, params.category],
+    () => catalog.filter((row) => row.platform === params.platform && row.category === params.category),
+    [catalog, params.platform, params.category],
   );
   const visibleFees = useMemo(() => {
     const query = feeSearch.trim().toLocaleLowerCase("vi");
@@ -295,7 +313,7 @@ export default function Calculator({ feeCatalog }: Props) {
   const feeOptions = selectedFee && !visibleFees.some((row) => row.id === selectedFee.id)
     ? [selectedFee, ...visibleFees]
     : visibleFees;
-  const representativeRate = getRateFromCatalog(feeCatalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
+  const representativeRate = getRateFromCatalog(catalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
   const activeIndustryFee = industryRates.find(
     (row) => row.platform === params.platform && row.category === categorySlug(params.category),
   );
@@ -307,7 +325,7 @@ export default function Calculator({ feeCatalog }: Props) {
     return {
       rate: databaseRow
         ? databaseRow.commissionRate + databaseRow.otherRate
-        : getRateFromCatalog(feeCatalog, platform, category),
+        : getRateFromCatalog(catalog, platform, category),
       transactionRate: databaseRow?.transactionRate ?? 0.06,
     };
   }
@@ -328,6 +346,7 @@ export default function Calculator({ feeCatalog }: Props) {
           aiAvailable: boolean;
           storage: "local-json" | "supabase";
           industryRates: FeeIndustryRow[];
+          catalog: FeeCatalogRow[];
         };
       })
       .then((data) => {
@@ -335,6 +354,14 @@ export default function Calculator({ feeCatalog }: Props) {
         setAiAvailable(data.aiAvailable);
         setStorageMode(data.storage);
         setIndustryRates(data.industryRates);
+        if (data.catalog.length > 0) {
+          setCatalog(data.catalog);
+          // Dòng mẫu ban đầu có thể đã được duyệt mức phí mới: cập nhật nếu người dùng chưa sửa gì.
+          const freshInitialFee = data.catalog.find((row) => row.id === INITIAL_FEE_ID);
+          if (freshInitialFee && !userEditedRef.current) {
+            setParams((current) => ({ ...current, platformFeeRate: freshInitialFee.rate }));
+          }
+        }
         const dbRate = data.industryRates.find(
           (row) => row.platform === params.platform && row.category === categorySlug(params.category),
         );
@@ -394,9 +421,9 @@ export default function Calculator({ feeCatalog }: Props) {
     const examplePrice = kind === "shopee" ? 300_000 : kind === "tiktok" ? 159_000 : 260_000;
     const exampleCost = kind === "tiktok" ? 80_000 : 150_000;
     const exampleFee = kind === "shopee"
-      ? feeCatalog.find((row) => row.id === "sp-0577")
+      ? catalog.find((row) => row.id === INITIAL_FEE_ID)
       : kind === "tiktok"
-        ? feeCatalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
+        ? catalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
         : undefined;
     const base = {
       ...initialParams,
@@ -412,7 +439,7 @@ export default function Calculator({ feeCatalog }: Props) {
       transactionRate: kind === "facebook" ? 0 : 0.06,
       taxRate: kind === "facebook" ? 0 : 0.015,
       orderFee: kind === "facebook" ? 0 : 3_000,
-      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(feeCatalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
+      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(catalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
       category: kind === "tiktok" ? "sac_dep" : "thoi_trang",
     } satisfies OrderCalculationInput;
     setParams(base);
@@ -483,7 +510,7 @@ export default function Calculator({ feeCatalog }: Props) {
       if (!response.ok) return none;
       const match = (await response.json()) as FeeMatchResult;
       if (match.status === "matched") {
-        const row = feeCatalog.find((item) => item.id === match.row.id);
+        const row = catalog.find((item) => item.id === match.row.id);
         if (row) {
           selectFeeRow(row);
           return {
@@ -495,7 +522,7 @@ export default function Calculator({ feeCatalog }: Props) {
       }
       if (match.status === "ambiguous") {
         const ids = new Set(match.candidates.map((candidate) => candidate.id));
-        const choices = feeCatalog.filter((row) => ids.has(row.id));
+        const choices = catalog.filter((row) => ids.has(row.id));
         const categories = new Set(choices.map((row) => row.category));
         const sharedCategory = categories.size === 1 ? (choices[0].category as Category) : null;
         if (sharedCategory) updateParams({ category: sharedCategory });
@@ -554,6 +581,7 @@ export default function Calculator({ feeCatalog }: Props) {
         platform?: Platform | null; category?: Category | null; unitPrice?: number | null;
         customerOffer?: number | null; unitCost?: number | null; quantity?: number | null;
         shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
+        customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null;
       };
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
@@ -569,6 +597,9 @@ export default function Calculator({ feeCatalog }: Props) {
         quantity: fields.quantity ?? params.quantity,
         shopDiscount: fields.shopDiscount ?? params.shopDiscount,
         targetMargin: fields.targetMargin ?? params.targetMargin,
+        customerShipping: fields.customerShipping ?? params.customerShipping,
+        shopShipping: fields.shopShipping ?? params.shopShipping,
+        codFee: fields.codFee ?? params.codFee,
         transactionRate: defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
@@ -585,6 +616,7 @@ export default function Calculator({ feeCatalog }: Props) {
         nextPlatform, knownCategory, fields.productName ?? "",
       );
       if (foundRate !== null) nextParams.platformFeeRate = foundRate;
+      const notes = feeNote + shippingNote(fields, nextParams);
       if (foundCategory) nextParams.category = foundCategory;
       const missing = findMissingFields(fields, nextPlatform)
         .filter((field) => !(field === "category" && foundCategory))
@@ -597,7 +629,7 @@ export default function Calculator({ feeCatalog }: Props) {
         const missingList = missing.join(", ");
         setConversation([...history, {
           role: "assistant",
-          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${feeNote} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
+          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${notes} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
         }]);
         setStatusText(`Còn thiếu ${missingList}.`);
         setStatusTone("neutral");
@@ -606,7 +638,7 @@ export default function Calculator({ feeCatalog }: Props) {
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
         try {
           const calculated = calculateOrder(nextParams);
-          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${feeNote}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
+          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
           try {
             const replyResponse = await fetch("/api/quote", {
               method: "POST",
@@ -621,7 +653,7 @@ export default function Calculator({ feeCatalog }: Props) {
             });
             const replyData = await replyResponse.json();
             if (replyResponse.ok && replyData.source === "gemini" && typeof replyData.message === "string") {
-              answer = `${replyData.message}${feeNote ? `\n\n${feeNote.trim()}` : ""}`;
+              answer = `${replyData.message}${notes ? `\n\n${notes.trim()}` : ""}`;
             }
           } catch {
             // Keep the formula-backed answer if natural-language generation is unavailable.
@@ -633,7 +665,7 @@ export default function Calculator({ feeCatalog }: Props) {
           setStatusText("Đã tính từ công thức và cập nhật kết quả bên cạnh.");
           setStatusTone("success");
         } catch {
-          setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${feeNote}` }]);
+          setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${notes}` }]);
           setStatusText("Cần kiểm tra lại thông số.");
           setStatusTone("error");
         }
@@ -826,6 +858,7 @@ export default function Calculator({ feeCatalog }: Props) {
         </a>
         <div className="topbar-right">
           <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
+          <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
           <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
             <span className="status-dot" />
             {storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}

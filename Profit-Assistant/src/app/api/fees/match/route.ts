@@ -1,19 +1,18 @@
 import { FeeMatchRequestSchema, matchFeeRow } from "@/lib/agents/fee-matcher";
 import { pickRowWithGemini } from "@/lib/agents/fee-matcher-ai";
-import { errorResponse } from "@/lib/http";
+import { errorResponse, readJson } from "@/lib/http";
+import { loadFeeCatalog } from "@/lib/fees/updates/store";
 
 /** Có thể gọi AI 2 lần (chọn nhóm rồi chọn dòng), mỗi lần đã giới hạn thời gian. */
 export const maxDuration = 60;
 
-/** Match a product description to a fee catalog row. Body: { platform, query, category? }. */
+/** Khớp mô tả sản phẩm với dòng trong bảng phí đã duyệt. Body: { platform, query, category? }. */
 export async function POST(request: Request): Promise<Response> {
   try {
-    const body = FeeMatchRequestSchema.parse(await request.json());
-    return Response.json(await matchFeeRow(body, pickRowWithGemini));
+    const body = FeeMatchRequestSchema.parse(await readJson(request));
+    const { rows } = await loadFeeCatalog();
+    return Response.json(await matchFeeRow(body, rows, pickRowWithGemini));
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return Response.json({ error: "Body phải là JSON" }, { status: 400 });
-    }
     return errorResponse(error);
   }
 }

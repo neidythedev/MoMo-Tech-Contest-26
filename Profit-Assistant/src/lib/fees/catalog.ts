@@ -1,6 +1,8 @@
 /**
- * Typed access to fee-catalog.json (platform fee rate per product category row).
- * The JSON is maintained from docs/data/fees_day_du.csv; this module only reads it.
+ * Bảng phí theo ngành (mỗi dòng: sàn, ngành cấp 1–2–3, tỉ lệ phí).
+ * `bundledCatalog` là bản đóng gói sẵn trong code (fee-catalog.json, lập từ docs/data/fees_day_du.csv);
+ * khi có database thì bảng đã duyệt nằm trong database (xem fees/store.ts). Các hàm ở đây nhận bảng
+ * làm tham số để dùng được với cả hai nguồn.
  */
 import { z } from "zod";
 import { getRepresentativeRate } from "@/lib/calc/order";
@@ -29,17 +31,16 @@ export const FeeCatalogRowSchema = z.object({
 });
 export type FeeCatalogRow = z.infer<typeof FeeCatalogRowSchema>;
 
-const catalog: readonly FeeCatalogRow[] = z.array(FeeCatalogRowSchema).parse(rawCatalog);
-const byId = new Map(catalog.map((row) => [row.id, row]));
+export const bundledCatalog: readonly FeeCatalogRow[] = z.array(FeeCatalogRowSchema).parse(rawCatalog);
 
-export function getCatalogRow(id: string): FeeCatalogRow | null {
-  return byId.get(id) ?? null;
+export function getCatalogRow(catalog: readonly FeeCatalogRow[], id: string): FeeCatalogRow | null {
+  return catalog.find((row) => row.id === id) ?? null;
 }
 
-export function findCatalogRows(filter: {
-  platform: CatalogPlatform;
-  category?: CatalogCategory;
-}): FeeCatalogRow[] {
+export function findCatalogRows(
+  catalog: readonly FeeCatalogRow[],
+  filter: { platform: CatalogPlatform; category?: CatalogCategory },
+): FeeCatalogRow[] {
   return catalog.filter(
     (row) =>
       row.platform === filter.platform &&
@@ -58,6 +59,20 @@ export interface RateSummary {
   max: number;
   /** Same rule as the calculator: most frequent rate, higher rate on ties. */
   representative: number;
+}
+
+export type CategoryRates = Record<CatalogPlatform, Partial<Record<CatalogCategory, RateSummary>>>;
+
+/** Tóm tắt phí theo từng sàn và ngành (ngành không có dòng nào thì bỏ trống). */
+export function summarizeCategories(catalog: readonly FeeCatalogRow[]): CategoryRates {
+  const result: CategoryRates = { shopee: {}, tiktok: {} };
+  for (const platform of CatalogPlatformSchema.options) {
+    for (const category of CatalogCategorySchema.options) {
+      const summary = summarizeRates(findCatalogRows(catalog, { platform, category }));
+      if (summary) result[platform][category] = summary;
+    }
+  }
+  return result;
 }
 
 export function summarizeRates(rows: readonly FeeCatalogRow[]): RateSummary | null {
