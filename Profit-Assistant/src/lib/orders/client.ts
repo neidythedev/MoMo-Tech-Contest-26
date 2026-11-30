@@ -47,3 +47,21 @@ export async function fetchOrders(): Promise<SavedOrder[]> {
 export async function removeOrder(id: number): Promise<void> {
   await call(`/api/orders/${id}`, { method: "DELETE" });
 }
+
+export interface ShopPaymentQr {
+  image: string;
+  updatedAt: string;
+}
+
+/** Ảnh QR nhận tiền MoMo của shop (theo mã ẩn danh), hoặc null nếu chưa tải. */
+export async function fetchPaymentQr(): Promise<ShopPaymentQr | null> {
+  return (await call<{ qr: ShopPaymentQr | null }>("/api/payment-qr")).qr;
+}
+
+export async function uploadPaymentQr(image: string): Promise<ShopPaymentQr> {
+  return (await call<{ qr: ShopPaymentQr }>("/api/payment-qr", { method: "PUT", body: JSON.stringify({ image }) })).qr;
+}
+
+export async function removePaymentQr(): Promise<void> {
+  await call("/api/payment-qr", { method: "DELETE" });
+}

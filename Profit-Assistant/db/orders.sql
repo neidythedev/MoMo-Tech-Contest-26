@@ -19,3 +19,10 @@ create table if not exists saved_orders (
 );
 
 create index if not exists saved_orders_owner_idx on saved_orders (owner_hash, closed_at desc);
+
+-- Ảnh mã QR nhận tiền MoMo của shop, một ảnh mỗi mã ẩn danh. Lưu dạng data URL ảnh (đã kiểm tra định dạng).
+create table if not exists shop_payment_qr (
+  owner_hash text primary key check (owner_hash ~ '^[0-9a-f]{64}$'),
+  image text not null check (image ~ '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'),
+  updated_at timestamptz not null default now()
+);

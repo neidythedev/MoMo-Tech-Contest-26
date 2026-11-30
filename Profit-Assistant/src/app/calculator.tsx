@@ -1018,7 +1018,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 )}
               </details>
 
-              {params.platform === "facebook" && result && <PaymentComparison params={params} result={result} />}
+              {params.platform === "facebook" && result && <PaymentComparison params={params} result={result} productName={productName} />}
 
               <div className="calculate-row">
                 <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>

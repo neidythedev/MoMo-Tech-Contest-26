@@ -3,16 +3,17 @@
 import { useState } from "react";
 import type { OrderCalculation, OrderCalculationInput } from "@/lib/calc/order";
 import { comparePayment, defaultReturnFee, DEFAULT_BOM_RATE } from "@/lib/calc/payment";
+import ShopQr from "./shop-qr";
 
 const money = (amount: number) => `${Math.round(amount).toLocaleString("vi-VN")}đ`;
 const signed = (amount: number) => `${amount >= 0 ? "+" : "−"}${money(Math.abs(amount))}`;
 /** Vượt hạn mức miễn phí của QR Đa Năng (30 triệu/tháng) thì MoMo thu 0,5%. */
 const MOMO_OVER_LIMIT_RATE = 0.005;
 
-type Props = { params: OrderCalculationInput; result: OrderCalculation };
+type Props = { params: OrderCalculationInput; result: OrderCalculation; productName: string };
 
 /** Đơn Facebook: so sánh khách trả khi nhận hàng (COD) với khách chuyển trước qua MoMo. */
-export default function PaymentComparison({ params, result }: Props) {
+export default function PaymentComparison({ params, result, productName }: Props) {
   const [bomPercent, setBomPercent] = useState(DEFAULT_BOM_RATE * 100);
   const [sameProvince, setSameProvince] = useState(false);
   const [overMomoLimit, setOverMomoLimit] = useState(false);
@@ -87,6 +88,8 @@ export default function PaymentComparison({ params, result }: Props) {
           </div>
         </>
       )}
+
+      <ShopQr amount={result.revenue + params.customerShipping} productName={productName} />
 
       <p className="pay-sources">
         Nguồn (30/11/2026): GHTK miễn phí thu hộ, phí hoàn nội tỉnh 5.000đ, liên tỉnh 50% cước đi (
