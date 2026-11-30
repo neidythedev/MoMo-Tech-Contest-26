@@ -47,9 +47,6 @@ function calculateTargetPrice(input: OrderCalculationInput, margin: number): num
   const xtraCap = 50_000;
   const fixedPerOrder =
     (platformConfig.hasPlatformFees ? input.orderFee : 0) +
-    (platformConfig.hasPlatformFees
-      ? roundMoney(input.customerShipping * input.transactionRate)
-      : 0) +
     input.shopShipping +
     input.codFee +
     input.adPerOrder +
@@ -111,7 +108,7 @@ export function calculateOrder(rawInput: OrderCalculationInput): OrderCalculatio
     {
       label: "Phí thanh toán",
       amount: config.hasPlatformFees
-        ? roundMoney((revenue + input.customerShipping) * input.transactionRate)
+        ? roundMoney(revenue * input.transactionRate)
         : 0,
     },
     { label: "Phí cố định theo đơn", amount: config.hasPlatformFees ? input.orderFee : 0 },

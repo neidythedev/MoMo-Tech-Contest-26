@@ -72,7 +72,7 @@ const initialParams: OrderCalculationInput = {
   transactionRate: 0.06,
   taxRate: 0.015,
   orderFee: 3_000,
-  customerShipping: 20_000,
+  customerShipping: 0,
   shopShipping: 0,
   codFee: 0,
   adRate: 0,
@@ -389,7 +389,7 @@ export default function Calculator({ feeCatalog }: Props) {
       customerOffer: kind === "facebook" ? 220_000 : 0,
       unitCost: exampleCost,
       quantity: 1,
-      customerShipping: kind === "facebook" ? 0 : 20_000,
+      customerShipping: 0,
       shopShipping: 0,
       codFee: kind === "facebook" ? 5_000 : 0,
       adPerOrder: kind === "facebook" ? 10_000 : 0,
@@ -994,7 +994,7 @@ export default function Calculator({ feeCatalog }: Props) {
                   {params.platform !== "facebook" && <RateField label="Phí thanh toán" value={params.transactionRate} hint="Mặc định theo tài liệu sản phẩm; có thể sửa." onChange={(transactionRate) => updateParams({ transactionRate: Math.min(0.5, transactionRate) })} />}
                   {params.platform !== "facebook" && <NumericField label="Phí xử lý mỗi đơn" value={params.orderFee} suffix="đ/đơn" onChange={(orderFee) => updateParams({ orderFee })} />}
                   {params.platform !== "facebook" && <RateField label="Thuế sàn khấu trừ" value={params.taxRate} hint="Tự kiểm tra nghĩa vụ thuế của shop." onChange={(taxRate) => updateParams({ taxRate: Math.min(0.5, taxRate) })} />}
-                  <NumericField label="Ship khách trả" value={params.customerShipping} suffix="đ" hint="Dùng để tính phí thanh toán." onChange={(customerShipping) => updateParams({ customerShipping })} />
+                  {params.platform === "facebook" && <NumericField label="Ship khách trả" value={params.customerShipping} suffix="đ" hint="Dùng trong so sánh COD và số tiền khách chuyển trước." onChange={(customerShipping) => updateParams({ customerShipping })} />}
                   <NumericField label="Ship shop chịu" value={params.shopShipping} suffix="đ" onChange={(shopShipping) => updateParams({ shopShipping })} />
                   {params.platform === "facebook" && <NumericField label="Phí thu hộ COD" value={params.codFee} suffix="đ" onChange={(codFee) => updateParams({ codFee })} />}
                   <RateField label="Quảng cáo / affiliate" value={params.adRate} onChange={(adRate) => updateParams({ adRate: Math.min(0.9, adRate) })} />
@@ -1054,7 +1054,7 @@ export default function Calculator({ feeCatalog }: Props) {
                   <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
                   <div className="result-metrics">
                     <details className="metric-explain"><summary><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi = 0 để tìm giá bán</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo %))</code><p>Giá niêm yết làm tròn lên đến đồng; phí voucher Xtra có trần 50.000đ/sản phẩm.</p></div></details>
-                    <details className="metric-explain"><summary><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, phí thanh toán trên ship khách trả, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
+                    <details className="metric-explain"><summary><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
                   </div>
                   <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
                   <details className="breakdown" open>
@@ -1102,7 +1102,7 @@ function deductionFormula(label: string, params: OrderCalculationInput, result: 
   const quantity = params.quantity;
   switch (label) {
     case "Phí sàn theo ngành": return params.platform === "facebook" ? "Không áp dụng phí sàn trên Facebook trong công cụ này." : `${revenue} doanh thu × ${formatPercent(params.platformFeeRate)} phí ngành hàng đang chọn.`;
-    case "Phí thanh toán": return params.platform === "facebook" ? "Không áp dụng phí thanh toán sàn trên Facebook trong công cụ này." : `(${revenue} doanh thu + ${currency(params.customerShipping)} ship khách trả) × ${formatPercent(params.transactionRate)}.`;
+    case "Phí thanh toán": return params.platform === "facebook" ? "Không áp dụng phí thanh toán sàn trên Facebook trong công cụ này." : `${revenue} doanh thu tiền hàng × ${formatPercent(params.transactionRate)}.`;
     case "Phí cố định theo đơn": return params.platform === "facebook" ? "Không áp dụng phí xử lý đơn của sàn trên Facebook trong công cụ này." : `${currency(params.orderFee)} phí cố định / đơn.`;
     case "Voucher Xtra": return params.platform === "facebook" || !params.voucherXtra ? "Chưa bật Voucher Xtra nên khoản phí hiện tại là 0đ." : `Min(${currency(result.salePricePerUnit)} × ${params.platform === "tiktok" ? "5%" : "5,5%"}, 50.000đ) × ${quantity} sản phẩm.`;
     case "PiShip": return params.platform !== "shopee" || !params.piShip ? "Chưa bật PiShip (chỉ áp dụng Shopee) nên khoản phí hiện tại là 0đ." : "2.700đ phí PiShip mỗi đơn.";
