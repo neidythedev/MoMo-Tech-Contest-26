@@ -93,18 +93,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .chat-image { display: block; margin: 5px 0 7px; }
 .chat-send { justify-self: end; min-width: 142px; }
 .chat-tools .chat-send { margin-left: auto; }
-.csv-card { display: grid; gap: 11px; }
-.csv-card .section-heading { margin-bottom: 0; }
-.csv-upload-row > span, .csv-note { color: var(--muted); font-size: 10px; line-height: 1.55; }
-.csv-note { margin: 0; }
-.csv-error { margin: 0; color: var(--red); font-size: 10px; }
-.csv-result-summary { border-radius: 9px; padding: 10px; background: #f2f8f3; color: #42664f; font-size: 10px; }
-.csv-preview-wrap { max-width: 100%; overflow-x: auto; }
+.csv-attachment-preview, .chat-file-attachment { display: flex; align-items: center; gap: 9px; max-width: 100%; border: 1px solid #d7e6dc; border-radius: 10px; padding: 8px 10px; background: #fff; color: var(--ink); font-size: 10px; }
+.csv-attachment-preview b, .chat-file-attachment b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csv-attachment-preview small { color: var(--muted); }
+.csv-file-icon, .chat-file-attachment > span { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border-radius: 8px; background: #eaf3ed; color: #3d7155; font-size: 8px; font-weight: 800; }
+.csv-attachment-preview button { margin-left: auto; border: 0; background: transparent; color: var(--red); font-size: 20px; cursor: pointer; }
+.chat-file-attachment { width: fit-content; margin: 5px 0; }
+.chat-bubble .csv-preview-wrap { max-width: 100%; margin: 10px 0; overflow-x: auto; }
 .csv-preview { width: 100%; border-collapse: collapse; font-size: 9px; text-align: left; }
 .csv-preview th, .csv-preview td { border-bottom: 1px solid var(--line); padding: 7px 6px; white-space: nowrap; }
 .csv-preview th { color: var(--muted); font-weight: 700; }
 .csv-preview td { color: var(--ink); }
-.csv-preview-wrap > small { display: block; margin-top: 6px; color: var(--muted); font-size: 9px; }
+.csv-download-button { margin-top: 8px; background: #fff; font-size: 10px; }
 .chat-hint { margin: 6px 0 0; color: #89988f; font-size: 9px; }
 .ask-input::placeholder, .text-control::placeholder { color: #a0afa7; }
 .example-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }

@@ -37,6 +37,7 @@ const QuoteActionSchema = z.discriminatedUnion("action", [
     userQuestion: z.string().max(2000).optional(),
     conversationContext: z.string().max(6000).optional(),
   }),
+  z.object({ action: z.literal("strategy"), summary: z.string().trim().min(1).max(6000), fallback: z.string().trim().min(1).max(2000) }),
 ]);
 
 const extractionResponseSchema = {
@@ -122,6 +123,27 @@ export async function POST(request: Request): Promise<Response> {
 
       const parsed = ExtractedFieldsSchema.parse(JSON.parse(response.text ?? "{}"));
       return Response.json({ fields: parsed });
+    }
+
+    if (action.action === "strategy") {
+      const fallback = action.fallback;
+      if (!getServerEnv().GEMINI_API_KEY) return Response.json({ message: fallback, source: "template" });
+      try {
+        const response = await generateContent({
+          contents: [
+            "Bạn là trợ lý kinh doanh cho shop nhỏ tại Việt Nam. Đọc các kết quả đã tính từ bảng hàng và đề xuất kế hoạch bán hàng ngắn, thực tế.",
+            "Chỉ dựa trên số liệu được cung cấp. Không tự thêm chi phí, mức giá, hành vi khách hàng hoặc con số. Nếu mục nào đang lỗ, nêu rõ và đề nghị kiểm tra giá/chi phí trước khi đẩy quảng cáo.",
+            "Nêu: món nên ưu tiên, món cần rà soát, cách thử giá/khuyến mãi, và 2-3 bước có thể làm tiếp theo. Tối đa 5 gạch đầu dòng, tiếng Việt, dễ hiểu.",
+            `Số liệu và phí đã dùng:\n${action.summary}`,
+          ].join("\n\n"),
+          config: { temperature: 0.3 },
+        });
+        const message = response.text?.trim();
+        if (message) return Response.json({ message, source: "gemini" });
+      } catch (error) {
+        console.error("Không tạo được kế hoạch bán hàng bằng Gemini:", error);
+      }
+      return Response.json({ message: fallback, source: "template" });
     }
 
     const result = calculateOrder(action.params);

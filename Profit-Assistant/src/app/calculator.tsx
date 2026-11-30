@@ -26,10 +26,9 @@ type FeeIndustryRow = {
 };
 
 type Props = { feeCatalog: FeeCatalogRow[] };
-
 /** Dòng phí mẫu khi mở trang: áo khoác nữ trên Shopee. */
 const INITIAL_FEE_ID = "sp-0577";
-type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string };
+type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string; fileName?: string; csvContent?: string; csvPreview?: CsvProduct[] };
 type CsvProduct = { name: string; price: number | null; cost: number; quantity: number; margin: number; profit: number; targetPrice: number | null };
 
 function parseCsv(text: string): string[][] {
@@ -59,6 +58,16 @@ function parseCsv(text: string): string[][] {
 function csvCell(value: string | number | null) {
   const text = value === null ? "" : String(value);
   return `"${text.replaceAll('"', '""')}"`;
+}
+
+function buildSalesStrategy(products: CsvProduct[], totalProfit: number, margin: number, leaders: CsvProduct[], risks: CsvProduct[]) {
+  const recommendations = [
+    `Tổng lãi ròng dự kiến của ${products.length} mặt hàng là ${currency(totalProfit)}, biên lãi khoảng ${formatPercent(margin)}; dùng đây làm mốc theo dõi sau mỗi đợt bán.`,
+    leaders.length ? `Ưu tiên thử nội dung và lượng hàng nhỏ cho ${leaders.map((item) => `${item.name} (lãi ${currency(item.profit * item.quantity)})`).join(", ")}; theo dõi số bán thực tế trước khi tăng ngân sách.` : "Chưa có mặt hàng sinh lãi để ưu tiên; rà soát lại giá vốn và giá bán trước khi chạy khuyến mãi.",
+    risks.length ? `Tạm chưa đẩy quảng cáo cho ${risks.map((item) => `${item.name} (đang lỗ ${currency(Math.abs(item.profit))}/món)`).join(", ")}; thử tăng giá hoặc giảm chi phí rồi tính lại.` : "Chưa thấy mặt hàng lỗ theo giả định hiện tại; thử khuyến mãi nhỏ cho một nhóm sản phẩm rồi kiểm tra biên lãi sau phí.",
+    "Thử từng thay đổi giá hoặc ưu đãi trên một nhóm nhỏ, ghi lại tỷ lệ chốt và lãi ròng, rồi mới áp dụng rộng.",
+  ];
+  return recommendations.map((item) => `• ${item}`).join("\n");
 }
 
 function normalizeHeader(value: string) {
@@ -267,9 +276,7 @@ export default function Calculator({ feeCatalog }: Props) {
   const [feeSearch, setFeeSearch] = useState("");
   const [ask, setAsk] = useState("");
   const [chatImage, setChatImage] = useState<{ dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp" } | null>(null);
-  const [csvProducts, setCsvProducts] = useState<CsvProduct[]>([]);
-  const [csvFileName, setCsvFileName] = useState("");
-  const [csvError, setCsvError] = useState("");
+  const [chatCsvFile, setChatCsvFile] = useState<File | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [conversation, setConversation] = useState<ChatMessage[]>([
@@ -534,6 +541,10 @@ export default function Calculator({ feeCatalog }: Props) {
   }
 
   async function sendChatMessage() {
+    if (chatCsvFile) {
+      await processCsvAttachment(chatCsvFile, ask.trim());
+      return;
+    }
     const message = ask.trim();
     if ((!message && !chatImage) || isWorking) return;
     const image = chatImage;
@@ -679,14 +690,27 @@ export default function Calculator({ feeCatalog }: Props) {
       const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("Không đọc được ảnh.")); reader.readAsDataURL(file);
     });
     setChatImage({ dataUrl, mimeType: file.type as "image/jpeg" | "image/png" | "image/webp" });
+    setChatCsvFile(null);
   }
 
-  async function handleCsvUpload(file?: File) {
+  function handleCsvFileSelect(file?: File) {
     if (!file) return;
-    setCsvError(""); setCsvProducts([]); setCsvFileName("");
     if (!file.name.toLocaleLowerCase().endsWith(".csv") || file.size > 5 * 1024 * 1024) {
-      setCsvError("Vui lòng chọn file .csv nhỏ hơn 5 MB."); return;
+      setStatusText("Vui lòng chọn file .csv nhỏ hơn 5 MB."); setStatusTone("error"); return;
     }
+    setChatCsvFile(file);
+    setChatImage(null);
+    setStatusText("File đã đính kèm. Gửi vào chat để tính kết quả và nhận gợi ý kế hoạch.");
+    setStatusTone("neutral");
+  }
+
+  async function processCsvAttachment(file: File, userNote: string) {
+    if (isWorking) return;
+    const userMessage: ChatMessage = { role: "user", content: userNote || "Tính lợi nhuận và gợi ý kế hoạch bán hàng từ bảng hàng này.", fileName: file.name };
+    const history = [...conversation, userMessage];
+    setConversation(history);
+    setAsk(""); setChatCsvFile(null); setIsWorking(true);
+    setStatusText("Đang tính lợi nhuận và chuẩn bị kế hoạch bán hàng..."); setStatusTone("neutral");
     try {
       const rows = parseCsv((await file.text()).replace(/^\uFEFF/, ""));
       if (rows.length < 2) throw new Error("File cần có hàng tiêu đề và ít nhất một món hàng.");
@@ -711,18 +735,56 @@ export default function Calculator({ feeCatalog }: Props) {
         const calculated = price === null ? calculateOrder(rowParams) : calculateOrder({ ...rowParams, unitPrice: price });
         return { name: row[nameIndex] || `Món hàng ${index + 1}`, price, cost, quantity, margin: calculated.margin, profit: calculated.unitProfit, targetPrice: target };
       });
-      setCsvProducts(products); setCsvFileName(file.name);
-      setStatusText(`Đã tính phí và lợi nhuận cho ${products.length} món hàng.`); setStatusTone("success");
+      const revenue = products.reduce((sum, product) => sum + (product.price ?? 0) * product.quantity, 0);
+      const totalProfit = products.reduce((sum, product) => sum + product.profit * product.quantity, 0);
+      const weightedMargin = revenue > 0 ? totalProfit / revenue : 0;
+      const leaders = [...products].sort((a, b) => b.profit * b.quantity - a.profit * a.quantity).slice(0, 3);
+      const risks = products.filter((product) => product.profit < 0).sort((a, b) => a.profit - b.profit).slice(0, 3);
+      const strategyFallback = buildSalesStrategy(products, totalProfit, weightedMargin, leaders, risks);
+      const platformName = params.platform === "tiktok" ? "TikTok Shop" : params.platform === "shopee" ? "Shopee" : "Facebook";
+      const summary = [
+        `Nền tảng/ngành hàng đang chọn: ${platformName} / ${categoryLabels[params.category]}.`,
+        `Mức phí dùng để tính: phí sàn ${formatPercent(params.platformFeeRate)}, phí thanh toán ${formatPercent(params.transactionRate)}, thuế ${formatPercent(params.taxRate)}, phí xử lý đơn ${params.orderFee} đồng, quảng cáo ${formatPercent(params.adRate)} và ${params.adPerOrder} đồng/đơn.`,
+        `Số mặt hàng: ${products.length}; doanh thu ước tính: ${Math.round(revenue)} đồng; tổng lãi ròng ước tính: ${Math.round(totalProfit)} đồng; biên lãi ròng theo doanh thu: ${formatPercent(weightedMargin)}.`,
+        `Mặt hàng có tổng lãi cao nhất: ${leaders.map((item) => `${item.name}: ${Math.round(item.profit * item.quantity)} đồng tổng lãi, giá ${item.price ?? "chưa xác định"} đồng, biên lãi ${formatPercent(item.margin)}`).join("; ") || "không có"}.`,
+        `Mặt hàng đang lỗ: ${risks.map((item) => `${item.name}: ${Math.round(item.profit)} đồng lỗ/món`).join("; ") || "không có"}.`,
+      ].join("\n");
+      let strategy = strategyFallback;
+      try {
+        const response = await fetch("/api/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "strategy", summary, fallback: strategyFallback }) });
+        const data = await response.json();
+        if (response.ok && typeof data.message === "string") strategy = data.message;
+      } catch {
+        // Keep the formula-backed recommendations when Gemini is unavailable.
+      }
+      const csvContent = buildCsvContent(products);
+      const assistantMessage: ChatMessage = {
+        role: "assistant",
+        content: `Đã tính ${products.length} mặt hàng theo mức phí ${platformName} / ${categoryLabels[params.category]}. Tổng lãi ròng ước tính ${currency(totalProfit)}, biên lãi ${formatPercent(weightedMargin)}.\n\n${strategy}`,
+        fileName: `loi-nhuan-${file.name.replace(/\.csv$/i, "")}.csv`,
+        csvContent,
+        csvPreview: products.slice(0, 5),
+      };
+      setConversation([...history, assistantMessage]);
+      setStatusText("Đã phân tích bảng hàng và thêm gợi ý kế hoạch vào cuộc trò chuyện."); setStatusTone("success");
     } catch (error) {
-      setCsvError(error instanceof Error ? error.message : "Không đọc được file CSV.");
+      const message = error instanceof Error ? error.message : "Không đọc được file CSV.";
+      setConversation([...history, { role: "assistant", content: message }]);
+      setStatusText(message); setStatusTone("error");
+    } finally {
+      setIsWorking(false);
     }
   }
 
-  function downloadCsv() {
+  function downloadCsv(content: string, fileName: string) {
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = fileName; link.click(); URL.revokeObjectURL(url);
+  }
+
+  function buildCsvContent(products: CsvProduct[]) {
     const header = ["Ten mon hang", "Gia ban", "Gia nhap", "So luong", "Loi nhuan rong moi mon", "Tong loi nhuan don", "Bien loi nhuan", "Gia ban de dat loi nhuan muc tieu"];
-    const lines = [header, ...csvProducts.map((row) => [row.name, row.price, row.cost, row.quantity, Math.round(row.profit), Math.round(row.profit * row.quantity), `${(row.margin * 100).toFixed(2)}%`, row.targetPrice])];
-    const blob = new Blob(["\uFEFF" + lines.map((line) => line.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `loi-nhuan-${csvFileName.replace(/\.csv$/i, "") || "san-pham"}.csv`; link.click(); URL.revokeObjectURL(url);
+    const lines = [header, ...products.map((row) => [row.name, row.price, row.cost, row.quantity, Math.round(row.profit), Math.round(row.profit * row.quantity), `${(row.margin * 100).toFixed(2)}%`, row.targetPrice])];
+    return "\uFEFF" + lines.map((line) => line.map(csvCell).join(",")).join("\r\n");
   }
 
   async function writeMessage() {
@@ -851,7 +913,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <span className="heading-spark" aria-hidden="true">✳</span>
               </div>
               <div className="chat-thread" role="log" aria-live="polite" aria-label="Lịch sử trò chuyện">
-                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}<p>{turn.content}</p></div>)}
+                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}{turn.role === "user" && turn.fileName && <div className="chat-file-attachment"><span>CSV</span><b>{turn.fileName}</b></div>}<p>{turn.content}</p>{turn.csvPreview && <div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Giá bán</th><th>Lãi/món</th><th>Biên lãi</th><th>Giá mục tiêu</th></tr></thead><tbody>{turn.csvPreview.map((row, rowIndex) => <tr key={`${row.name}-${rowIndex}`}><td>{row.name}</td><td>{row.price === null ? "—" : currency(row.price)}</td><td>{currency(row.profit)}</td><td>{formatPercent(row.margin)}</td><td>{currency(row.targetPrice)}</td></tr>)}</tbody></table></div>}{turn.csvContent && <button className="button button-outline csv-download-button" type="button" onClick={() => downloadCsv(turn.csvContent!, turn.fileName || "loi-nhuan.csv")}>Tải CSV kết quả ↓</button>}</div>)}
                 {isWorking && <div className="chat-typing" role="status"><span className="typing-dots">•••</span> Đang đọc thông tin và tính toán...</div>}
               </div>
               <div className="chat-compose">
@@ -866,13 +928,16 @@ export default function Calculator({ feeCatalog }: Props) {
                   rows={2}
                 />
                 {chatImage && <div className="attachment-preview"><img src={chatImage.dataUrl} alt="Ảnh sắp gửi" /><span>Ảnh chat đã sẵn sàng</span><button type="button" onClick={() => setChatImage(null)} aria-label="Bỏ ảnh">×</button></div>}
+                {chatCsvFile && <div className="csv-attachment-preview"><span className="csv-file-icon">CSV</span><b>{chatCsvFile.name}</b><small>{(chatCsvFile.size / 1024).toFixed(0)} KB</small><button type="button" onClick={() => setChatCsvFile(null)} aria-label="Bỏ file CSV">×</button></div>}
                 <div className="chat-tools">
                   <input ref={imageInputRef} className="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void handleImageUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-                  <button className="button button-outline" type="button" onClick={() => imageInputRef.current?.click()}>＋ Thêm ảnh chat</button>
-                  <button className="button button-primary chat-send" type="button" onClick={sendChatMessage} disabled={isWorking || (!ask.trim() && !chatImage)}>{isWorking ? "Đang trả lời..." : "Gửi tin nhắn ↗"}</button>
+                  <input ref={csvInputRef} className="hidden-file-input" type="file" accept=".csv,text/csv" onChange={(event) => { handleCsvFileSelect(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+                  <button className="button button-outline" type="button" disabled={Boolean(chatCsvFile)} onClick={() => imageInputRef.current?.click()}>＋ Thêm ảnh chat</button>
+                  <button className="button button-outline" type="button" disabled={Boolean(chatImage)} onClick={() => csvInputRef.current?.click()}>＋ Đính kèm CSV</button>
+                  <button className="button button-primary chat-send" type="button" onClick={sendChatMessage} disabled={isWorking || (!ask.trim() && !chatImage && !chatCsvFile)}>{isWorking ? "Đang xử lý..." : chatCsvFile ? "Gửi file và phân tích ↗" : "Gửi tin nhắn ↗"}</button>
                 </div>
               </div>
-              <p className="chat-hint">Enter để gửi · Shift + Enter để xuống dòng · Thông tin các lượt trước được giữ làm ngữ cảnh.</p>
+              <p className="chat-hint">Đính kèm ảnh chat hoặc file CSV; khi gửi CSV, trợ lý sẽ tính lãi, xuất file kết quả và gợi ý kế hoạch bán.</p>
               <div className="example-list">
                 <button type="button" onClick={() => applyExample("shopee")}>Áo khoác trên Shopee <span>↗</span></button>
                 <button type="button" onClick={() => applyExample("tiktok")}>Son môi trên TikTok <span>↗</span></button>
@@ -886,15 +951,6 @@ export default function Calculator({ feeCatalog }: Props) {
                 <b>→</b><span><i>2</i> Tính bằng công thức</span>
                 <b>→</b><span><i>3</i> Soạn câu trả lời</span>
               </div>
-            </section>
-
-            <section className="card csv-card">
-              <div className="section-heading"><span className="section-number">CSV</span><div><h2>Tính lợi nhuận từ bảng hàng</h2><p>Tải bảng CSV lên để tính phí sàn, lãi ròng và giá bán theo mục tiêu.</p></div></div>
-              <input ref={csvInputRef} className="hidden-file-input" type="file" accept=".csv,text/csv" onChange={(event) => { void handleCsvUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-              <div className="csv-upload-row"><button className="button button-outline" type="button" onClick={() => csvInputRef.current?.click()}>Chọn file CSV</button><span>{csvFileName || "Cột cần có: giá nhập và giá bán hoặc % lợi nhuận."}</span></div>
-              <p className="csv-note">Có thể thêm tên món hàng, số lượng và phần trăm lợi nhuận mục tiêu. Phí được lấy từ nền tảng/ngành hàng đang chọn; mỗi dòng có thể ghi đè % lợi nhuận.</p>
-              {csvError && <p className="csv-error" role="alert">{csvError}</p>}
-              {csvProducts.length > 0 && <><div className="csv-result-summary">Đã tính {csvProducts.length} món · lãi ròng, biên lợi nhuận và giá mục tiêu</div><div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Giá bán</th><th>Lãi ròng/món</th><th>Biên lãi</th><th>Giá mục tiêu</th></tr></thead><tbody>{csvProducts.slice(0, 5).map((row, index) => <tr key={`${row.name}-${index}`}><td>{row.name}</td><td>{row.price === null ? "—" : currency(row.price)}</td><td>{currency(row.profit)}</td><td>{formatPercent(row.margin)}</td><td>{currency(row.targetPrice)}</td></tr>)}</tbody></table>{csvProducts.length > 5 && <small>Hiển thị 5 trên {csvProducts.length} dòng. File tải về có đủ dữ liệu.</small>}</div><button className="button button-primary" type="button" onClick={downloadCsv}>Tải CSV kết quả ↓</button></>}
             </section>
 
             <section className="card inputs-card">
