@@ -14,6 +14,10 @@ const ServerEnvSchema = z.object({
   DATABASE_URL: optionalString,
   /** Vercel gửi kèm khi chạy lịch kiểm tra phí hằng ngày. */
   CRON_SECRET: optionalString,
+  /** Token API Giao Hàng Tiết Kiệm (quyền tính phí). Trống thì báo giá ship dùng giá tạm tính. */
+  GHTK_API_TOKEN: optionalString,
+  /** Header X-Client-Source của GHTK (mã shop), nếu GHTK yêu cầu. */
+  GHTK_CLIENT_SOURCE: optionalString,
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
 import type feeCatalogData from "@/lib/fees/fee-catalog.json";
+import ShippingEstimator from "./shipping-estimator";
 import {
   calculateOrder,
   getRepresentativeRate,
@@ -1004,6 +1005,12 @@ export default function Calculator({ feeCatalog }: Props) {
                   {params.platform !== "facebook" && <label className="toggle-field"><input type="checkbox" checked={params.voucherXtra} onChange={(event) => updateParams({ voucherXtra: event.target.checked })} /><span><b>Voucher Xtra</b><small>{params.platform === "shopee" ? "5,5%" : "5%"} giá sản phẩm, trần 50.000đ/sản phẩm.</small></span></label>}
                   {params.platform === "shopee" && <label className="toggle-field"><input type="checkbox" checked={params.piShip} onChange={(event) => updateParams({ piShip: event.target.checked })} /><span><b>PiShip</b><small>2.700đ mỗi đơn theo tài liệu đầu vào.</small></span></label>}
                 </div>
+                {params.platform === "facebook" && (
+                  <ShippingEstimator
+                    orderValue={(params.customerOffer > 0 ? params.customerOffer : params.unitPrice) * params.quantity}
+                    onApply={(payer, amount) => updateParams(payer === "shop" ? { shopShipping: amount, customerShipping: 0 } : { customerShipping: amount, shopShipping: 0 })}
+                  />
+                )}
                 {params.platform !== "facebook" && (
                   <p className="source-footnote">
                     {activeIndustryFee && !selectedFee

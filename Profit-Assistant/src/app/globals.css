@@ -314,3 +314,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .field-missing .input-wrap input, .field-missing .text-control { border-color: #e7a493; background: var(--red-soft); }
 .group-missing { border-radius: 14px; background: var(--red-soft); box-shadow: 0 0 0 6px var(--red-soft); }
 .missing-note { color: var(--red); font-size: 10px; font-weight: 600; }
+
+/* Báo giá ship cho đơn Facebook (shipping-estimator.tsx). */
+.ship-estimator { margin-top: 16px; padding: 14px; border: 1px dashed #d4e2d9; border-radius: 12px; background: #fbfdfb; }
+.ship-estimator-head { display: grid; gap: 3px; }
+.ship-estimator-head b { font-size: 12px; }
+.ship-estimator-head small, .ship-estimator-result small { color: #7c8c83; font-size: 9px; }
+.ship-estimator-submit { display: flex; align-items: end; }
+.ship-estimator-submit .button { width: 100%; }
+.ship-estimator-error { margin: 10px 0 0; color: #b0412b; font-size: 11px; }
+.ship-estimator-result { margin-top: 12px; display: grid; gap: 6px; }
+.ship-estimator-result p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.ship-source { border-radius: 999px; padding: 2px 8px; background: #fff4ce; color: #8a6d14; font-size: 9px; font-weight: 700; }
+.ship-source-live { background: var(--green-soft); color: var(--green); }
+.ship-estimator-actions { display: flex; flex-wrap: wrap; gap: 8px; }
