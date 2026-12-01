@@ -4,8 +4,9 @@ import { OrderCalculationInputSchema, SalesChannelSchema } from "@/lib/calc/orde
 export const MAX_ORDERS_PER_SAVE = 50;
 export const MAX_ORDERS_PER_OWNER = 2_000;
 
+/** Chỉ lưu đơn Facebook: trên Shopee/TikTok người bán niêm yết giá, đơn nằm trong báo cáo của sàn. */
 export const SaveOrderSchema = z.object({
-  input: OrderCalculationInputSchema,
+  input: OrderCalculationInputSchema.refine((input) => input.platform === "facebook", "Chỉ lưu đơn Facebook."),
   productName: z.string().trim().min(1).max(120),
   /** Ngày chốt đơn; bỏ trống là bây giờ. Không nhận ngày tương lai hoặc quá một năm trước. */
   closedAt: z.iso.datetime({ offset: true }).optional(),

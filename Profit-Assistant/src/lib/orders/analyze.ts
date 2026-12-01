@@ -144,7 +144,7 @@ export function analyzeOrders(orders: readonly SavedOrder[], now = Date.now()): 
       id: "fees",
       tone: "info",
       title: `Phí và chi phí bán hàng chiếm ${percent(totals.fees / totals.revenue)} doanh thu`,
-      detail: `Đã trả ${money(totals.fees)} phí sàn, thanh toán, ship, quảng cáo và thuế, so với ${money(totals.profit)} lãi ròng. Trung bình mỗi đơn lãi ${money(totals.profit / Math.max(totals.orders, 1))}.`,
+      detail: `Đã trả ${money(totals.fees)} cho ship shop bù, phí thu hộ COD và quảng cáo, so với ${money(totals.profit)} lãi ròng. Trung bình mỗi đơn lãi ${money(totals.profit / Math.max(totals.orders, 1))}.`,
     });
   }
 

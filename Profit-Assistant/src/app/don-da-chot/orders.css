@@ -10,10 +10,6 @@
 .ord-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .ord-empty-actions .button { text-decoration: none; }
 
-.ord-color-shopee { background: var(--series-shopee); }
-.ord-color-tiktok { background: var(--series-tiktok); }
-.ord-color-facebook { background: #1baf7a; }
-
 .ord-daily-plot { position: relative; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); height: 180px; }
 .ord-daily-zero { position: absolute; right: 0; left: 0; height: 1px; background: #9aa9a1; }
 .ord-daily-slot { position: relative; height: 100%; }
@@ -22,20 +18,10 @@
 .ord-bar-loss { background: var(--red); border-radius: 0 0 4px 4px; }
 .ord-daily-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 10px; }
 
-.ord-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 14px; margin-top: 16px; }
-.ord-two .dash-panel { margin-top: 0; }
-.ord-platforms { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.ord-platform-head { display: flex; justify-content: space-between; font-size: 13px; }
-.ord-platform-head span { display: inline-flex; align-items: center; gap: 6px; }
-.ord-platform-track { display: block; height: 10px; margin: 6px 0 4px; border-radius: 4px; background: #eef3f0; }
-.ord-platform-track i { display: block; height: 100%; border-radius: 4px; }
-.ord-platforms small { color: var(--muted); font-size: 11px; }
-
 .ord-delete { border: 0; background: none; color: var(--red); font-size: 11px; font-weight: 700; cursor: pointer; }
 .ord-delete:disabled { opacity: .5; cursor: default; }
 .ord-more { margin-top: 12px; }
 
 @media (max-width: 900px) {
   .ord-key { grid-template-columns: minmax(0, 1fr); }
-  .ord-two { grid-template-columns: minmax(0, 1fr); }
 }

@@ -34,6 +34,15 @@ describe("mã ẩn danh", () => {
   });
 });
 
+describe("chỉ lưu đơn Facebook", () => {
+  it("từ chối đơn Shopee/TikTok", () => {
+    const facebook = sampleOrders()[0];
+    expect(SaveOrdersRequestSchema.safeParse({ orders: [facebook] }).success).toBe(true);
+    const shopee = { ...facebook, input: { ...facebook.input, platform: "shopee" as const } };
+    expect(SaveOrdersRequestSchema.safeParse({ orders: [shopee] }).success).toBe(false);
+  });
+});
+
 describe("summarizeOrder", () => {
   it("server tự tính lại tiền từ thông số đơn", () => {
     const input: OrderCalculationInput = {
@@ -63,11 +72,11 @@ describe("summarizeOrder", () => {
 });
 
 describe("sampleOrders", () => {
-  it("mọi đơn mẫu đều hợp lệ và tính được, có cả đơn lỗ để demo", () => {
+  it("mọi đơn mẫu là đơn Facebook hợp lệ, tính được, có cả đơn lỗ để demo", () => {
     const parsed = SaveOrdersRequestSchema.parse({ orders: sampleOrders(Date.parse("2026-11-30T12:00:00+07:00")) });
     const profits = parsed.orders.map((sample) => summarizeOrder(sample).profit);
     expect(profits.some((profit) => profit < 0)).toBe(true);
-    expect(new Set(parsed.orders.map((sample) => sample.input.platform))).toEqual(new Set(["shopee", "tiktok", "facebook"]));
+    expect(new Set(parsed.orders.map((sample) => sample.input.platform))).toEqual(new Set(["facebook"]));
   });
 });
 

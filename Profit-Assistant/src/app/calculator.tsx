@@ -835,9 +835,8 @@ export default function Calculator({ feeCatalog }: Props) {
           <span className="brand-logo-crop"><img src="/assets/opus-profit-assistant-lockup.png" alt="Opus Profit Assistant" /></span>
         </a>
         <div className="topbar-right">
-          <Link className="mode-pill" href="/don-da-chot">Đơn đã chốt</Link>
+          <Link className="mode-pill" href="/don-da-chot">Đơn Facebook đã chốt</Link>
           <Link className="mode-pill" href="/phan-tich">Phân tích bảng hàng</Link>
-          <Link className="mode-pill" href="/so-sanh">So sánh phí trước / sau</Link>
           <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
           <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
             <span className="status-dot" />

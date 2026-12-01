@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
-import { analyzeOrders, ORDER_PLATFORM_NAMES, type OrderHistory } from "@/lib/orders/analyze";
+import { analyzeOrders, type OrderHistory } from "@/lib/orders/analyze";
 import { fetchOrders, getOrCreateOrderKey, removeOrder, saveOrders, switchOrderKey } from "@/lib/orders/client";
 import { sampleOrders } from "@/lib/orders/sample";
 import type { SavedOrder } from "@/lib/orders/types";
@@ -101,11 +101,11 @@ export default function OrdersView() {
 
       <main className="page-wrap">
         <div className="hero-copy dash-hero">
-          <p className="eyebrow">ĐƠN ĐÃ CHỐT <span>•</span> KHÔNG CẦN TÀI KHOẢN</p>
+          <p className="eyebrow">ĐƠN FACEBOOK ĐÃ CHỐT <span>•</span> KHÔNG CẦN TÀI KHOẢN</p>
           <h1>Tháng này shop lãi thật bao nhiêu?</h1>
           <p className="hero-description">
-            Mỗi lần chốt đơn, bấm “Lưu đơn đã chốt” trong máy tính lãi. Trang này cộng dồn lãi theo ngày, theo sàn và theo
-            món, rồi chỉ ra chỗ đang mất tiền.
+            Mỗi lần chốt một đơn Facebook, bấm “Lưu đơn đã chốt” trong máy tính lãi. Trang này cộng dồn lãi theo ngày và theo
+            món, rồi chỉ ra chỗ đang mất tiền. Đơn Shopee, TikTok xem trong báo cáo của sàn.
           </p>
         </div>
 
@@ -131,7 +131,7 @@ export default function OrdersView() {
         {orders && orders.length === 0 && (
           <section className="card dash-empty">
             <h2>Chưa có đơn nào</h2>
-            <p>Tính một đơn ở máy tính lãi rồi bấm “Lưu đơn đã chốt”, hoặc thêm đơn mẫu để xem trang này hoạt động.</p>
+            <p>Chọn Facebook ở máy tính lãi, tính một đơn rồi bấm “Lưu đơn đã chốt”, hoặc thêm đơn mẫu để xem trang này hoạt động.</p>
             <div className="ord-empty-actions">
               <Link className="button button-primary" href="/">Tính và lưu đơn</Link>
               <button
@@ -175,19 +175,14 @@ export default function OrdersView() {
               <DailyChart history={history} onTip={showTip} onLeave={hideTip} />
             </section>
 
-            <section className="ord-two">
-              <div className="card dash-panel">
-                <h2>Theo sàn</h2>
-                <p className="dash-sub">Lãi ròng và phần trăm doanh thu còn lại thành lãi.</p>
-                <PlatformBars history={history} />
-              </div>
-              <div className="card dash-panel">
-                <h2>Món mang lại lãi</h2>
-                <p className="dash-sub">Gộp các đơn cùng tên món.</p>
+            <section className="card dash-panel">
+              <h2>Món mang lại lãi</h2>
+              <p className="dash-sub">Gộp các đơn cùng tên món.</p>
+              <div className="dash-table-wrap">
                 <table className="dash-table">
                   <thead><tr><th>Món</th><th>Đơn</th><th>Doanh thu</th><th>Lãi</th><th>Biên</th></tr></thead>
                   <tbody>
-                    {history.products.slice(0, 8).map((product) => (
+                    {history.products.slice(0, 10).map((product) => (
                       <tr key={product.key}>
                         <td>{product.label}</td>
                         <td>{product.orders}</td>
@@ -210,13 +205,12 @@ export default function OrdersView() {
               </div>
               <div className="dash-table-wrap">
                 <table className="dash-table">
-                  <thead><tr><th>Chốt lúc</th><th>Món</th><th>Sàn</th><th>SL</th><th>Doanh thu</th><th>Phí</th><th>Lãi</th><th aria-label="Xoá" /></tr></thead>
+                  <thead><tr><th>Chốt lúc</th><th>Món</th><th>SL</th><th>Doanh thu</th><th>Ship, COD, QC</th><th>Lãi</th><th aria-label="Xoá" /></tr></thead>
                   <tbody>
                     {(showAll ? orders : orders.slice(0, VISIBLE_ORDERS)).map((order) => (
                       <tr key={order.id}>
                         <td>{dateTime(order.closedAt)}</td>
                         <td>{order.productName}</td>
-                        <td>{ORDER_PLATFORM_NAMES[order.platform]}</td>
                         <td>{order.quantity}</td>
                         <td>{money(order.revenue)}</td>
                         <td>{money(order.fees)}</td>
@@ -320,25 +314,5 @@ function DailyChart({ history, onTip, onLeave }: { history: OrderHistory } & Tip
         <span>Hôm nay</span>
       </div>
     </div>
-  );
-}
-
-function PlatformBars({ history }: { history: OrderHistory }) {
-  const max = Math.max(1, ...history.platforms.map((platform) => Math.abs(platform.profit)));
-  return (
-    <ul className="ord-platforms">
-      {history.platforms.map((platform) => (
-        <li key={platform.key}>
-          <div className="ord-platform-head">
-            <span><i className={`dash-swatch ord-color-${platform.key}`} aria-hidden="true" /> {platform.label}</span>
-            <b className={platform.profit < 0 ? "dash-kpi-bad" : undefined}>{money(platform.profit)}</b>
-          </div>
-          <span className="ord-platform-track">
-            <i className={`ord-color-${platform.key}`} style={{ width: `${(Math.abs(platform.profit) / max) * 100}%` }} />
-          </span>
-          <small>{platform.orders} đơn · biên {percent(platform.margin)}</small>
-        </li>
-      ))}
-    </ul>
   );
 }

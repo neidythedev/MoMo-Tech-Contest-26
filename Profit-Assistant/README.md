@@ -19,13 +19,12 @@ AI là phần tạo ra giá trị chính; mọi con số vẫn tính bằng côn
 
 ## Tính năng
 
-- **Máy tính lãi:** phí sàn theo ngành, phí thanh toán, phí đơn, thuế, voucher, ship, COD, quảng cáo; giá hoà vốn và giá đạt lãi mục tiêu.
+- **Máy tính lãi:** Shopee/TikTok tính giá nên niêm yết cho từng món (phí sàn theo ngành, phí thanh toán, phí đơn, thuế, voucher); Facebook tính lãi của đơn đang chốt (ship, COD, quảng cáo, giá khách trả); giá hoà vốn và giá đạt lãi mục tiêu.
 - **Trợ lý chat:** gõ tin nhắn, dán ảnh đoạn chat, hoặc gửi file CSV bảng hàng.
 - **Phân tích bảng hàng (`/phan-tich`):** tải CSV, mỗi món tính như một đơn riêng trên cả hai sàn; món lời/lỗ, nên bán ở sàn nào, mỗi 100.000đ doanh thu đi đâu, thử giả định quảng cáo/ship, xuất CSV.
-- **Đơn đã chốt (`/don-da-chot`):** lưu đơn không cần tài khoản (mã ẩn danh `TLT-…`), lãi theo ngày, theo sàn, theo món, nhận xét xu hướng.
+- **Đơn Facebook đã chốt (`/don-da-chot`):** lưu đơn Facebook không cần tài khoản (mã ẩn danh `TLT-…`), lãi theo ngày và theo món, nhận xét xu hướng và đơn lỗ.
 - **Đơn Facebook:** báo giá ship GHTK thật, so sánh COD với chuyển trước qua MoMo (rủi ro bom hàng mất ship hai chiều), mã QR MoMo của shop tự gắn số tiền từng đơn (chuẩn VietQR).
 - **Cập nhật bảng phí (`/cap-nhat-phi`):** xem agent kiểm tra biểu phí, duyệt đề xuất (cần mật khẩu admin).
-- **So sánh phí (`/so-sanh`):** phí chung của ngành so với phí đúng sản phẩm.
 
 ## Chạy trên máy
 

@@ -61,20 +61,6 @@ export interface RateSummary {
   representative: number;
 }
 
-export type CategoryRates = Record<CatalogPlatform, Partial<Record<CatalogCategory, RateSummary>>>;
-
-/** Tóm tắt phí theo từng sàn và ngành (ngành không có dòng nào thì bỏ trống). */
-export function summarizeCategories(catalog: readonly FeeCatalogRow[]): CategoryRates {
-  const result: CategoryRates = { shopee: {}, tiktok: {} };
-  for (const platform of CatalogPlatformSchema.options) {
-    for (const category of CatalogCategorySchema.options) {
-      const summary = summarizeRates(findCatalogRows(catalog, { platform, category }));
-      if (summary) result[platform][category] = summary;
-    }
-  }
-  return result;
-}
-
 export function summarizeRates(rows: readonly FeeCatalogRow[]): RateSummary | null {
   if (rows.length === 0) return null;
   const rates = rows.map((row) => row.rate);
