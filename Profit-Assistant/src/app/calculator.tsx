@@ -234,7 +234,6 @@ export default function Calculator({ feeCatalog }: Props) {
   const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
   const [missingFields, setMissingFields] = useState<OrderField[]>([]);
   const isMissing = (field: OrderField) => missingFields.includes(field);
-  const [feeSearch, setFeeSearch] = useState("");
   const [ask, setAsk] = useState("");
   const [chatImage, setChatImage] = useState<{ dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp" } | null>(null);
   const [chatCsvFile, setChatCsvFile] = useState<File | null>(null);
@@ -268,31 +267,14 @@ export default function Calculator({ feeCatalog }: Props) {
     () => catalog.filter((row) => row.platform === params.platform && row.category === params.category),
     [catalog, params.platform, params.category],
   );
-  /** Tìm theo từng từ, không phân biệt dấu và thứ tự: "ao khoac nu" ra "Thời Trang Nữ › Áo khoác". */
-  const matchesSearch = (row: FeeCatalogRow, words: string[]) => {
-    const rowWords = new Set(tokenize(`${row.level1} ${row.level2} ${row.level3}`));
-    return words.every((word) => rowWords.has(word));
-  };
-  const searchWords = useMemo(() => tokenize(feeSearch), [feeSearch]);
-  const visibleFees = useMemo(() => {
+  /** Danh sách dòng phí nhóm theo "cấp 1 › cấp 2", để chọn thẳng trong ô thả xuống. */
+  const feeGroups = useMemo(() => {
     const sorted = [...matchingFees].sort((a, b) =>
-      [a.level1, a.level2, a.level3].filter(Boolean).join(" ").localeCompare(
-        [b.level1, b.level2, b.level3].filter(Boolean).join(" "),
-        "vi",
-      ),
+      [a.level1, a.level2, a.level3].join(" ").localeCompare([b.level1, b.level2, b.level3].join(" "), "vi"),
     );
-    if (searchWords.length === 0) return sorted.slice(0, 150);
-    return sorted.filter((row) => matchesSearch(row, searchWords)).slice(0, 150);
-  }, [searchWords, matchingFees]);
-  /** Ngành đang chọn không có kết quả: gợi ý ngành khác có dòng khớp. */
-  const otherCategoryHits = searchWords.length > 0 && visibleFees.length === 0
-    ? [...new Set(catalog.filter((row) => row.platform === params.platform && row.category !== params.category && matchesSearch(row, searchWords)).map((row) => row.category as Category))]
-    : [];
-
+    return [...Map.groupBy(sorted, (row) => `${row.level1} › ${row.level2}`).entries()];
+  }, [matchingFees]);
   const selectedFee = matchingFees.find((row) => row.id === selectedFeeId);
-  const feeOptions = selectedFee && !visibleFees.some((row) => row.id === selectedFee.id)
-    ? [selectedFee, ...visibleFees]
-    : visibleFees;
   const representativeRate = getRateFromCatalog(catalog, params.platform === "facebook" ? "shopee" : params.platform, params.category);
   const activeIndustryFee = industryRates.find(
     (row) => row.platform === params.platform && row.category === categorySlug(params.category),
@@ -408,7 +390,6 @@ export default function Calculator({ feeCatalog }: Props) {
     updateParams({ category, platformFeeRate: defaultFee.rate, transactionRate: defaultFee.transactionRate });
     setSelectedFeeId("");
     setFeeChoices([]);
-    setFeeSearch("");
   }
 
   function applyExample(kind: "shopee" | "tiktok" | "facebook") {
@@ -983,7 +964,6 @@ export default function Calculator({ feeCatalog }: Props) {
                   </div>
                   {params.category !== "khac" && (
                     <div className="catalog-picker">
-                      <input className="text-control" value={feeSearch} onChange={(event) => setFeeSearch(event.target.value)} placeholder="Tìm ngành hàng cấp 3, ví dụ: áo khoác, son môi..." aria-label="Tìm dòng ngành hàng" />
                       <select
                         className="select-control"
                         value={selectedFeeId}
@@ -998,21 +978,21 @@ export default function Calculator({ feeCatalog }: Props) {
                         aria-label="Chọn dòng ngành hàng trong biểu phí"
                       >
                         <option value="">Mức phổ biến của ngành · {formatPercent(representativeRate)}</option>
-                        {feeOptions.map((row) => (
-                          <option key={row.id} value={row.id}>
-                            {[row.level1, row.level2, row.level3].filter(Boolean).join(" › ")} · {formatPercent(row.rate)}
-                          </option>
+                        {feeGroups.map(([group, rows]) => (
+                          <optgroup key={group} label={group}>
+                            {rows.map((row) => (
+                              <option key={row.id} value={row.id}>
+                                {row.level3 || row.level2} · {formatPercent(row.rate)}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
-                      <p className="field-hint">{selectedFee ? `Mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}` : `${matchingFees.length} dòng phí trong bảng dữ liệu nguồn.`} {visibleFees.length === 150 && feeSearch && "Hiển thị tối đa 150 kết quả; nhập thêm để lọc."}</p>
-                      {searchWords.length > 0 && visibleFees.length === 0 && (
-                        <p className="field-hint search-empty" role="status">
-                          Không có dòng nào khớp “{feeSearch.trim()}” trong ngành {categoryLabels[params.category]}.
-                          {otherCategoryHits.length > 0 && <> Có kết quả ở: {otherCategoryHits.map((category) => (
-                            <button key={category} type="button" className="link-button" onClick={() => { const keep = feeSearch; changeCategory(category); setFeeSearch(keep); }}>{categoryLabels[category]}</button>
-                          ))}</>}
-                        </p>
-                      )}
+                      <p className="field-hint">
+                        {selectedFee
+                          ? `${feeRowLabel(selectedFee)} · mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}`
+                          : `Chọn đúng dòng của sản phẩm (${matchingFees.length} dòng trong ngành). Nhắn cho trợ lý thì app tự chọn.`}
+                      </p>
                       {feeChoices.length > 0 && (
                         <div role="group" aria-label="Chọn nhóm sản phẩm">
                           <p className="field-hint">Sản phẩm thuộc nhóm nào? Mỗi nhóm có mức phí khác nhau:</p>
