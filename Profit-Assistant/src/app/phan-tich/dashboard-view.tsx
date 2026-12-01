@@ -307,7 +307,7 @@ function Kpis({ analysis }: { analysis: PortfolioAnalysis }) {
     {
       label: "Lãi ròng dự kiến",
       value: money(analysis.bestMix.profit),
-      sub: `Biên ${percent(analysis.bestMix.margin)} · mỗi món bán ở sàn lãi hơn`,
+      sub: `Biên ${percent(analysis.bestMix.margin)} · món có giá: bán ở sàn lãi hơn; món chưa có giá: sàn bán được rẻ hơn`,
       tone: analysis.bestMix.profit >= 0 ? "good" : "bad",
     },
     {
@@ -503,7 +503,16 @@ function ProductTable({ analysis }: { analysis: PortfolioAnalysis }) {
                 <td>{product.input.name}</td>
                 <td>{money(product.input.cost)}</td>
                 <td>{product.input.quantity}</td>
-                <td>{product.priceSource === "file" ? money(product.input.price) : <span>{money(best?.price)}<em className="dash-chip">gợi ý</em></span>}</td>
+                <td>
+                  {product.priceSource === "file" ? (
+                    money(product.input.price)
+                  ) : (
+                    <span>
+                      {PLATFORMS.map((platform) => `${platform === "shopee" ? "S" : "T"} ${money(product.results[platform]?.price)}`).join(" · ")}
+                      <em className="dash-chip">gợi ý</em>
+                    </span>
+                  )}
+                </td>
                 <td><FeeCell fee={product.fees.shopee} /></td>
                 <td><FeeCell fee={product.fees.tiktok} /></td>
                 {profitCell(product, "shopee")}

@@ -39,7 +39,7 @@ export function analysisSummary(analysis: PortfolioAnalysis): string {
       (platform) =>
         `Bán hết trên ${PLATFORM_NAMES[platform]}: doanh thu ${money(analysis.totals[platform].revenue)}, lãi ròng ${money(analysis.totals[platform].profit)}, ${analysis.totals[platform].lossCount} món lỗ.`,
     ),
-    `Bán mỗi món ở sàn lãi hơn: lãi ròng ${money(analysis.bestMix.profit)}.`,
+    `Bán mỗi món ở sàn tốt hơn (món có giá bán: sàn lãi hơn; món chưa có giá bán: sàn bán được rẻ hơn mà vẫn đạt lãi mong muốn): lãi ròng ${money(analysis.bestMix.profit)}. Đây là con số lãi dự kiến chính; số "bán hết trên một sàn" chỉ để so sánh.`,
     ...analysis.insights.map((insight) => `${insight.title}. ${insight.detail}`),
   ].join("\n");
 }

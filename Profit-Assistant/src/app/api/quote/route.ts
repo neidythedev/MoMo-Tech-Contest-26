@@ -2,6 +2,7 @@ import { z } from "zod";
 import { calculateOrder, OrderCalculationInputSchema } from "@/lib/calc/order";
 import { generateContent } from "@/lib/ai/gemini";
 import { findUnverifiedNumbers } from "@/lib/agents/verifier";
+import { buildCustomerReply } from "@/lib/calc/customer-reply";
 import { errorResponse } from "@/lib/http";
 import { getServerEnv } from "@/lib/env";
 
@@ -147,17 +148,42 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const result = calculateOrder(action.params);
+
+    // Không có câu hỏi: viết tin nhắn gửi KHÁCH. Chỉ diễn đạt lại tin mẫu, không thêm số nội bộ (lãi, vốn, phí).
+    if (!action.userQuestion) {
+      const reply = buildCustomerReply(action.params, result, action.productName ?? "sản phẩm");
+      if (!getServerEnv().GEMINI_API_KEY) return Response.json({ message: reply.text, source: "template" });
+      try {
+        const response = await generateContent({
+          contents: [
+            "Viết lại tin nhắn shop gửi khách hàng dưới đây cho tự nhiên, lịch sự, tiếng Việt, tối đa 3 câu.",
+            "Giữ đúng mọi số tiền và số lượng, viết số tiền dạng 300.000đ. Không thêm số nào khác.",
+            "Không nhắc lãi, giá vốn, phí sàn, biên lãi, giá hoà vốn hay chi phí của shop.",
+            `Tin nhắn: ${reply.text}`,
+          ].join("\n"),
+          config: { temperature: 0.4 },
+        });
+        const message = response.text?.trim();
+        const internal = /lãi|vốn|biên|hoà vốn|hòa vốn|phí sàn/i;
+        if (message && !internal.test(message) && findUnverifiedNumbers(message, { amounts: reply.amounts, rates: [] }).length === 0) {
+          return Response.json({ message, source: "gemini" });
+        }
+      } catch (error) {
+        console.error("Không viết lại được tin nhắn gửi khách, dùng mẫu:", error);
+      }
+      return Response.json({ message: reply.text, source: "template" });
+    }
+
     const fallback = buildFallbackMessage(action.params, result, action.productName ?? "sản phẩm");
     if (!getServerEnv().GEMINI_API_KEY) {
       return Response.json({ message: fallback, source: "template" });
     }
 
     const prompt = [
-      action.userQuestion
-        ? "Trả lời câu hỏi mới nhất của người bán bằng tiếng Việt, tự nhiên như đang trò chuyện. Dùng ngữ cảnh hội thoại để hiểu câu hỏi tiếp nối; nếu câu hỏi vượt ngoài dữ liệu đơn hàng thì nói rõ giới hạn."
-        : "Viết một tin nhắn tư vấn ngắn bằng tiếng Việt cho chủ shop.",
+      "Trả lời câu hỏi mới nhất của người bán bằng tiếng Việt, tự nhiên như đang trò chuyện. Dùng ngữ cảnh hội thoại để hiểu câu hỏi tiếp nối; nếu câu hỏi vượt ngoài dữ liệu đơn hàng thì nói rõ giới hạn.",
+      "Viết số tiền dạng 300.000đ và phần trăm dạng 26%.",
       action.conversationContext ? `Ngữ cảnh hội thoại trước đó:\n${action.conversationContext}` : "",
-      action.userQuestion ? `Câu hỏi mới nhất: ${action.userQuestion}` : "",
+      `Câu hỏi mới nhất: ${action.userQuestion}`,
       "Chỉ được nhắc các con số đúng nguyên văn từ dữ liệu bên dưới; không tính thêm số và không bịa biểu phí.",
       "Không tư vấn thuế. Nói rõ đây là ước tính theo giả định đã nhập. Tối đa 3 câu.",
       `Sản phẩm: ${action.productName || "chưa rõ"}`,

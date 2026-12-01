@@ -10,6 +10,8 @@ import { PLATFORM_NAMES, resultCsvRows } from "@/lib/portfolio/analyze";
 import { analysisSummary, analyzeCsvText, PORTFOLIO_STORAGE_KEY, type StoredPortfolio } from "@/lib/portfolio/client";
 import { toCsv } from "@/lib/portfolio/csv";
 import { saveOrders } from "@/lib/orders/client";
+import { tokenize } from "@/lib/fees/text";
+import { buildCustomerReply } from "@/lib/calc/customer-reply";
 import {
   calculateOrder,
   getRepresentativeRate,
@@ -101,23 +103,16 @@ function feeRowLabel(row: FeeCatalogRow) {
   return [row.level1, row.level2, row.level3].filter(Boolean).join(" › ");
 }
 
-/** Các ô AI không đọc được từ tin nhắn (null hoặc 0). Facebook không cần ngành và tên sản phẩm. */
-function findMissingFields(
-  fields: {
-    platform?: Platform | null;
-    category?: Category | null;
-    productName?: string | null;
-    unitPrice?: number | null;
-    unitCost?: number | null;
-    quantity?: number | null;
-  },
-  platform: Platform,
-): OrderField[] {
-  const required: OrderField[] =
-    platform === "facebook"
-      ? ["platform", "unitPrice", "unitCost", "quantity"]
-      : ["platform", "category", "productName", "unitPrice", "unitCost", "quantity"];
-  return required.filter((field) => !fields[field]);
+/** Ô trợ lý cần hỏi khi tin nhắn không có. Số lượng không bắt buộc: không nói thì hiểu là 1. */
+function requiredFields(platform: Platform): OrderField[] {
+  return platform === "facebook"
+    ? ["platform", "unitPrice", "unitCost"]
+    : ["platform", "category", "productName", "unitPrice", "unitCost"];
+}
+
+/** Cùng một món nếu cùng các từ (không phân biệt hoa thường, dấu cách). */
+function sameProduct(a: string, b: string): boolean {
+  return tokenize(a, true).join(" ") === tokenize(b, true).join(" ");
 }
 
 /** Nhắc phần ship: Facebook shop tự gửi hàng nên ship ảnh hưởng thẳng tới lãi. */
@@ -134,8 +129,9 @@ function shippingNote(
   return ` Tin nhắn chưa nói ai trả ship nên mình đang để ship shop chịu ${currency(params.shopShipping)} và phí COD ${currency(params.codFee)}; sửa ở mục “Phí và chi phí khác” nếu khác.`;
 }
 
-function makeTemplate(params: OrderCalculationInput, result: OrderCalculation) {
-  return `Với giá sau khuyến mãi ${currency(result.salePricePerUnit)} mỗi sản phẩm, shop còn lãi khoảng ${currency(Math.round(result.unitProfit))}/sản phẩm. Giá hòa vốn ước tính ${currency(result.breakEvenPrice)}. Để đạt biên lãi ${Math.round(params.targetMargin * 100)}%, giá niêm yết tham khảo là ${currency(result.targetPrice)}. Mức này được tính theo giả định phí và chi phí bạn đang chọn.`;
+/** Tin nhắn gửi khách: chỉ giá, số lượng, ship; không có lãi hay giá vốn của shop. */
+function makeTemplate(params: OrderCalculationInput, result: OrderCalculation, productName: string) {
+  return buildCustomerReply(params, result, productName).text;
 }
 
 function NumericField({
@@ -158,6 +154,7 @@ function NumericField({
   /** AI không tìm thấy giá trị này trong tin nhắn. */
   missing?: boolean;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className={missing ? "field field-missing" : "field"}>
       <span className="field-label">{label}</span>
@@ -167,8 +164,13 @@ function NumericField({
           inputMode="decimal"
           min={min}
           step={step}
-          value={value}
-          onChange={(event) => onChange(Number(event.target.value) || 0)}
+          // Trong lúc gõ giữ đúng chữ người dùng nhập (cho phép xoá trống), rời ô thì hiện lại số đã chuẩn hoá.
+          value={draft ?? value}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            onChange(Number(event.target.value) || 0);
+          }}
+          onBlur={() => setDraft(null)}
         />
         {suffix && <span className="input-suffix">{suffix}</span>}
       </span>
@@ -192,6 +194,7 @@ function RateField({
   /** Có giá trị thì tô đỏ ô và hiện lời nhắc này. */
   missingNote?: string;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className={missingNote ? "field field-missing" : "field"}>
       <span className="field-label">{label}</span>
@@ -202,8 +205,12 @@ function RateField({
           min={0}
           max={90}
           step={0.1}
-          value={Number((value * 100).toFixed(3))}
-          onChange={(event) => onChange((Number(event.target.value) || 0) / 100)}
+          value={draft ?? Number((value * 100).toFixed(3))}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            onChange((Number(event.target.value) || 0) / 100);
+          }}
+          onBlur={() => setDraft(null)}
         />
         <span className="input-suffix">%</span>
       </span>
@@ -242,29 +249,45 @@ export default function Calculator({ feeCatalog }: Props) {
   const [statusText, setStatusText] = useState("");
   const [statusTone, setStatusTone] = useState<"neutral" | "success" | "error">("neutral");
   const [aiAvailable, setAiAvailable] = useState(false);
+  /** Đã biết chắc máy chủ có Gemini hay chưa (trang vừa mở thì chưa biết). */
+  const [aiChecked, setAiChecked] = useState(false);
   const [storageMode, setStorageMode] = useState<"local-json" | "supabase">("local-json");
   const [industryRates, setIndustryRates] = useState<FeeIndustryRow[]>([]);
   const [isWorking, setIsWorking] = useState(false);
   const [copied, setCopied] = useState(false);
   const userEditedRef = useRef(false);
+  /** Đã có tin nhắn đơn hàng nào trong chat chưa; tin đầu tiên luôn là một đơn mới. */
+  const chatOrderStartedRef = useRef(false);
+  /** Sàn đang chọn, để bỏ kết quả dò phí trả về muộn của sàn cũ. */
+  const platformRef = useRef(params.platform);
+  useEffect(() => {
+    platformRef.current = params.platform;
+  }, [params.platform]);
 
   const matchingFees = useMemo(
     () => catalog.filter((row) => row.platform === params.platform && row.category === params.category),
     [catalog, params.platform, params.category],
   );
+  /** Tìm theo từng từ, không phân biệt dấu và thứ tự: "ao khoac nu" ra "Thời Trang Nữ › Áo khoác". */
+  const matchesSearch = (row: FeeCatalogRow, words: string[]) => {
+    const rowWords = new Set(tokenize(`${row.level1} ${row.level2} ${row.level3}`));
+    return words.every((word) => rowWords.has(word));
+  };
+  const searchWords = useMemo(() => tokenize(feeSearch), [feeSearch]);
   const visibleFees = useMemo(() => {
-    const query = feeSearch.trim().toLocaleLowerCase("vi");
     const sorted = [...matchingFees].sort((a, b) =>
       [a.level1, a.level2, a.level3].filter(Boolean).join(" ").localeCompare(
         [b.level1, b.level2, b.level3].filter(Boolean).join(" "),
         "vi",
       ),
     );
-    if (!query) return sorted.slice(0, 150);
-    return sorted
-      .filter((row) => `${row.level1} ${row.level2} ${row.level3}`.toLocaleLowerCase("vi").includes(query))
-      .slice(0, 150);
-  }, [feeSearch, matchingFees]);
+    if (searchWords.length === 0) return sorted.slice(0, 150);
+    return sorted.filter((row) => matchesSearch(row, searchWords)).slice(0, 150);
+  }, [searchWords, matchingFees]);
+  /** Ngành đang chọn không có kết quả: gợi ý ngành khác có dòng khớp. */
+  const otherCategoryHits = searchWords.length > 0 && visibleFees.length === 0
+    ? [...new Set(catalog.filter((row) => row.platform === params.platform && row.category !== params.category && matchesSearch(row, searchWords)).map((row) => row.category as Category))]
+    : [];
 
   const selectedFee = matchingFees.find((row) => row.id === selectedFeeId);
   const feeOptions = selectedFee && !visibleFees.some((row) => row.id === selectedFee.id)
@@ -293,6 +316,11 @@ export default function Calculator({ feeCatalog }: Props) {
       return null;
     }
   }, [params]);
+  /** Shopee "Ngành khác" chưa có phí sàn: không báo lãi với phí 0% (lãi sẽ cao hơn thực tế). */
+  const needsFeeInput = params.platform === "shopee" && params.category === "khac" && params.platformFeeRate === 0;
+  /** Trợ lý chưa đọc được giá bán/giá vốn: không báo lãi bằng số cũ còn trong ô. */
+  const missingPrice = missingFields.includes("unitCost") || missingFields.includes("unitPrice");
+  const shownResult = needsFeeInput || missingPrice ? null : result;
 
   useEffect(() => {
     let mounted = true;
@@ -309,6 +337,7 @@ export default function Calculator({ feeCatalog }: Props) {
       .then((data) => {
         if (!mounted) return;
         setAiAvailable(data.aiAvailable);
+        setAiChecked(true);
         setStorageMode(data.storage);
         setIndustryRates(data.industryRates);
         if (data.catalog.length > 0) {
@@ -364,6 +393,10 @@ export default function Calculator({ feeCatalog }: Props) {
     });
     setSelectedFeeId("");
     setFeeChoices([]);
+    // Giữ đúng ngành của sản phẩm khi đổi sàn: dò lại tên sản phẩm trong bảng phí của sàn mới.
+    if (platform !== "facebook" && productName.trim()) {
+      void matchFeeForProduct(platform, params.category === "khac" ? undefined : params.category, productName);
+    }
   }
 
   function changeCategory(category: Category) {
@@ -466,6 +499,7 @@ export default function Calculator({ feeCatalog }: Props) {
       });
       if (!response.ok) return none;
       const match = (await response.json()) as FeeMatchResult;
+      if (platformRef.current !== platform) return none;
       if (match.status === "matched") {
         const row = catalog.find((item) => item.id === match.row.id);
         if (row) {
@@ -510,7 +544,7 @@ export default function Calculator({ feeCatalog }: Props) {
     setAsk("");
     setStatusTone("neutral");
 
-    if (!aiAvailable) {
+    if (aiChecked && !aiAvailable) {
       setConversation([...history, {
         role: "assistant",
         content: "Mình chưa thể đọc và hiểu câu chat vì ứng dụng chưa kết nối Gemini. Bạn vẫn có thể nhập thông số ở mục “Thông tin đơn hàng” để xem công thức tính lãi; khi Gemini được bật, mình sẽ tiếp tục hội thoại nhiều lượt tại đây.",
@@ -529,7 +563,7 @@ export default function Calculator({ feeCatalog }: Props) {
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Hãy tổng hợp thông tin đơn hàng từ tất cả lượt. Nếu các lượt mâu thuẫn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán đã nói, không lấy câu trả lời của trợ lý làm dữ liệu.\n\n${turnsToSend}`, ...(image ? { image: { mimeType: image.mimeType, data: image.dataUrl.split(",")[1] } } : {}) }),
+        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất, không lấy giá, giá vốn, số lượng, ship, COD của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung (ví dụ "vốn 90k", "lấy 2 cái"), tổng hợp với các lượt trước của cùng đơn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán đã nói, không lấy câu trả lời của trợ lý làm dữ liệu.\n\n${turnsToSend}`, ...(image ? { image: { mimeType: image.mimeType, data: image.dataUrl.split(",")[1] } } : {}) }),
       });
       setChatImage(null);
       const data = await response.json();
@@ -540,49 +574,68 @@ export default function Calculator({ feeCatalog }: Props) {
         shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
         customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null;
       };
+      // Đơn mới (tin nhắn đầu, đổi sàn hoặc đổi món): không mang giá khách trả, ship, COD... của đơn trước sang.
+      const aiName = fields.productName?.trim() ?? "";
+      const isNewOrder = !chatOrderStartedRef.current
+        || Boolean(fields.platform && fields.platform !== params.platform)
+        || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
+      chatOrderStartedRef.current = true;
+      const base: OrderCalculationInput = isNewOrder
+        ? { ...params, customerOffer: 0, shopDiscount: 0, quantity: 1, customerShipping: 0, shopShipping: 0, codFee: 0 }
+        : params;
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
+      const nextProductName = aiName || productName.trim() || "sản phẩm";
+      // Cùng món, cùng sàn, đã khớp dòng phí: giữ nguyên dòng phí, không đặt lại về mức phổ biến.
+      const keptFee = !isNewOrder && !fields.category && nextPlatform === params.platform ? selectedFee : undefined;
       const defaultFee = getDefaultFee(nextPlatform, nextCategory);
       const nextParams: OrderCalculationInput = {
-        ...params,
+        ...base,
         platform: nextPlatform,
-        category: nextCategory,
-        platformFeeRate: defaultFee.rate,
-        unitPrice: fields.unitPrice ?? params.unitPrice,
-        customerOffer: fields.customerOffer ?? params.customerOffer,
-        unitCost: fields.unitCost ?? params.unitCost,
-        quantity: fields.quantity ?? params.quantity,
-        shopDiscount: fields.shopDiscount ?? params.shopDiscount,
-        targetMargin: fields.targetMargin ?? params.targetMargin,
-        customerShipping: fields.customerShipping ?? params.customerShipping,
-        shopShipping: fields.shopShipping ?? params.shopShipping,
-        codFee: fields.codFee ?? params.codFee,
-        transactionRate: defaultFee.transactionRate,
+        category: keptFee ? params.category : nextCategory,
+        platformFeeRate: keptFee ? params.platformFeeRate : defaultFee.rate,
+        unitPrice: fields.unitPrice ?? base.unitPrice,
+        customerOffer: fields.customerOffer ?? base.customerOffer,
+        unitCost: fields.unitCost ?? base.unitCost,
+        quantity: fields.quantity ?? base.quantity,
+        shopDiscount: fields.shopDiscount ?? base.shopDiscount,
+        targetMargin: fields.targetMargin ?? base.targetMargin,
+        // Shop chịu ship thì khách không trả ship.
+        customerShipping: fields.customerShipping ?? (fields.shopShipping != null ? 0 : base.customerShipping),
+        shopShipping: fields.shopShipping ?? base.shopShipping,
+        codFee: fields.codFee ?? base.codFee,
+        transactionRate: keptFee ? params.transactionRate : defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
       };
       updateParams(nextParams);
-      const nextProductName = fields.productName || productName || "sản phẩm";
       setProductName(nextProductName);
-      setSelectedFeeId("");
-      setFeeChoices([]);
+      if (!keptFee) {
+        setSelectedFeeId("");
+        setFeeChoices([]);
+      }
       setStatusText("Đang đối chiếu nhóm phí sản phẩm...");
 
       const knownCategory = fields.category && fields.category !== "khac" ? fields.category : undefined;
-      const { note: feeNote, foundCategory, foundRate } = await matchFeeForProduct(
-        nextPlatform, knownCategory, fields.productName ?? "",
-      );
+      const { note: feeNote, foundCategory, foundRate } = keptFee
+        ? { note: ` Phí sàn theo đúng nhóm ${feeRowLabel(keptFee)} (${formatPercent(keptFee.rate)}).`, foundCategory: keptFee.category as Category, foundRate: keptFee.rate }
+        : await matchFeeForProduct(nextPlatform, knownCategory, aiName || productName.trim());
       if (foundRate !== null) nextParams.platformFeeRate = foundRate;
       const notes = feeNote + shippingNote(fields, nextParams);
       if (foundCategory) nextParams.category = foundCategory;
-      const missing = findMissingFields(fields, nextPlatform)
-        .filter((field) => !(field === "category" && foundCategory))
-        .map((field) => orderFieldLabels[field]);
+      // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
+      const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
+      const missingKeys = requiredFields(nextPlatform).filter((field) => {
+        if (field === "productName") return !aiName && !productName.trim();
+        if (field === "category") return !fields.category && !foundCategory && stillAsking(field);
+        return !fields[field] && stillAsking(field);
+      });
+      const missing = missingKeys.map((field) => orderFieldLabels[field]);
       if (feeNote.includes("khớp nhiều nhóm phí")) missing.push("nhóm phí sản phẩm");
       if (nextPlatform === "shopee" && (foundCategory ?? nextCategory) === "khac") missing.push("tỉ lệ phí sàn");
 
       if (missing.length > 0) {
-        setMissingFields(findMissingFields(fields, nextPlatform));
+        setMissingFields(missingKeys);
         const missingList = missing.join(", ");
         setConversation([...history, {
           role: "assistant",
@@ -729,7 +782,7 @@ export default function Calculator({ feeCatalog }: Props) {
   async function writeMessage() {
     if (!result) return;
     if (!aiAvailable) {
-      setDraftOverride(makeTemplate(params, result));
+      setDraftOverride(makeTemplate(params, result, productName));
       setStatusText("Đã soạn tin nhắn mẫu bằng số liệu từ công thức (không cần API key).");
       setStatusTone("success");
       return;
@@ -751,7 +804,7 @@ export default function Calculator({ feeCatalog }: Props) {
         : "Đã dùng mẫu an toàn vì AI không trả nội dung hợp lệ.");
       setStatusTone("success");
     } catch (error) {
-      setDraftOverride(makeTemplate(params, result));
+      setDraftOverride(makeTemplate(params, result, productName));
       setStatusText(error instanceof Error ? error.message : "Đã chuyển sang tin nhắn mẫu.");
       setStatusTone("error");
     } finally {
@@ -760,7 +813,7 @@ export default function Calculator({ feeCatalog }: Props) {
   }
 
   async function copyMessage() {
-    const message = draftOverride ?? (result ? makeTemplate(params, result) : "");
+    const message = draftOverride ?? (result ? makeTemplate(params, result, productName) : "");
     try {
       await navigator.clipboard.writeText(message);
       setCopied(true);
@@ -772,7 +825,7 @@ export default function Calculator({ feeCatalog }: Props) {
     }
   }
 
-  const messageValue = draftOverride ?? (result ? makeTemplate(params, result) : "");
+  const messageValue = draftOverride ?? (result ? makeTemplate(params, result, productName) : "");
   const activeSource = params.platform === "facebook"
     ? null
     : selectedFee?.sourceUrl ?? sourceLinks[params.platform];
@@ -944,7 +997,15 @@ export default function Calculator({ feeCatalog }: Props) {
                           </option>
                         ))}
                       </select>
-                      <p className="field-hint">{selectedFee ? `Mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}` : `${matchingFees.length} dòng phí trong bảng dữ liệu nguồn.`} {matchingFees.length > visibleFees.length && feeSearch && "Hiển thị tối đa 150 kết quả; nhập thêm để lọc."}</p>
+                      <p className="field-hint">{selectedFee ? `Mã ${selectedFee.id} · hiệu lực ${selectedFee.effectiveFrom}` : `${matchingFees.length} dòng phí trong bảng dữ liệu nguồn.`} {visibleFees.length === 150 && feeSearch && "Hiển thị tối đa 150 kết quả; nhập thêm để lọc."}</p>
+                      {searchWords.length > 0 && visibleFees.length === 0 && (
+                        <p className="field-hint search-empty" role="status">
+                          Không có dòng nào khớp “{feeSearch.trim()}” trong ngành {categoryLabels[params.category]}.
+                          {otherCategoryHits.length > 0 && <> Có kết quả ở: {otherCategoryHits.map((category) => (
+                            <button key={category} type="button" className="link-button" onClick={() => { const keep = feeSearch; changeCategory(category); setFeeSearch(keep); }}>{categoryLabels[category]}</button>
+                          ))}</>}
+                        </p>
+                      )}
                       {feeChoices.length > 0 && (
                         <div role="group" aria-label="Chọn nhóm sản phẩm">
                           <p className="field-hint">Sản phẩm thuộc nhóm nào? Mỗi nhóm có mức phí khác nhau:</p>
@@ -1024,7 +1085,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
                   {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
                 </button>
-                <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !result}>
+                <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !shownResult}>
                   {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
                 </button>
                 <span className="calculate-hint">
@@ -1037,8 +1098,8 @@ export default function Calculator({ feeCatalog }: Props) {
 
           <aside className="right-column" id="ketqua">
             <section className="result-card">
-              <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span><span className={`profit-status ${result && result.totalProfit >= 0 ? "positive" : "negative"}`}>{result && result.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span></div>
-              {result ? (
+              <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}</div>
+              {shownResult && result ? (
                 <>
                   <p className="result-caption">Lãi ròng mỗi sản phẩm</p>
                   <details className="explain-number">
@@ -1066,7 +1127,13 @@ export default function Calculator({ feeCatalog }: Props) {
                   </details>
                 </>
               ) : (
-                <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
+                missingPrice ? (
+                  <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>Tin nhắn chưa có {missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.</p></div>
+                ) : needsFeeInput ? (
+                  <div className="invalid-result"><span>!</span><b>Nhập phí sàn để tính lãi</b><p>Ngành này chưa có trong bảng phí. Nhập tỉ lệ ở ô “Phí sàn của sản phẩm này” (thường 12–17%), app mới báo lãi.</p></div>
+                ) : (
+                  <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
+                )
               )}
             </section>
 

@@ -371,6 +371,12 @@ export function analyzePortfolio(
   return { ...base, insights: buildInsights(base) };
 }
 
+/** Ghi rõ dòng phí đã dùng và mức chắc chắn, để người bán biết dòng nào cần kiểm tra. */
+function feeSourceText(fee: PlatformFees[CatalogPlatform]): string {
+  if (fee.label === "mac_dinh" || !fee.matchedLabel) return "Chưa khớp ngành, dùng phí mặc định";
+  return fee.label === "uoc_tinh" ? `Ước tính: ${fee.matchedLabel}` : fee.matchedLabel;
+}
+
 /** File CSV kết quả: mỗi món một dòng, lãi trên cả hai sàn và sàn nên bán. */
 export function resultCsvRows(analysis: PortfolioAnalysis): (string | number | null)[][] {
   const header = [
@@ -391,7 +397,8 @@ export function resultCsvRows(analysis: PortfolioAnalysis): (string | number | n
     "Nên bán ở",
     "Giá hoà vốn (sàn nên bán)",
     "Giá để đạt lãi mong muốn (sàn nên bán)",
-    "Ngành phí đã khớp",
+    "Ngành phí Shopee",
+    "Ngành phí TikTok",
   ];
   const cells = (result: PlatformResult | null, rate: number) =>
     result
@@ -411,7 +418,8 @@ export function resultCsvRows(analysis: PortfolioAnalysis): (string | number | n
         product.best ? PLATFORM_NAMES[product.best] : null,
         best?.breakEvenPrice ?? null,
         best?.targetPrice ?? null,
-        product.fees.shopee.matchedLabel ?? product.fees.tiktok.matchedLabel ?? "Chưa khớp, dùng phí mặc định",
+        feeSourceText(product.fees.shopee),
+        feeSourceText(product.fees.tiktok),
       ];
     }),
   ];

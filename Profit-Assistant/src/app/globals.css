@@ -370,3 +370,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .shop-qr-placeholder { display: grid; place-items: center; color: #7c8c83; font-size: 10px; }
 .shop-qr-badge { margin-left: 4px; border-radius: 999px; padding: 1px 7px; background: #fde7f1; color: #a50064; font-size: 9px; font-style: normal; font-weight: 700; }
 .shop-qr-badge-manual { background: #fff4ce; color: #7a5f0e; }
+.search-empty { color: #8a5a10; }
+.link-button { margin-left: 4px; border: 0; padding: 0; background: none; color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }

@@ -79,6 +79,9 @@ export default function CompareView({ initialRates }: { initialRates: CategoryRa
   const [product, setProduct] = useState("áo khoác nữ");
   const [price, setPrice] = useState(300_000);
   const [quantity, setQuantity] = useState(1);
+  /** Chữ trong ô khi đang gõ: cho phép xoá trống ô thay vì bị gán lại số cũ. */
+  const [priceText, setPriceText] = useState("300000");
+  const [quantityText, setQuantityText] = useState("1");
   const [result, setResult] = useState<FeeMatchResult | null>(null);
   const [chosen, setChosen] = useState<FeeCatalogRow | null>(null);
   const [error, setError] = useState("");
@@ -133,7 +136,9 @@ export default function CompareView({ initialRates }: { initialRates: CategoryRa
     setCategory(example.category);
     setProduct(example.product);
     setPrice(example.price);
+    setPriceText(String(example.price));
     setQuantity(1);
+    setQuantityText("1");
     void runMatch(example);
   }
 
@@ -185,11 +190,11 @@ export default function CompareView({ initialRates }: { initialRates: CategoryRa
             </label>
             <label className="field">
               <span className="field-label">Giá bán (đ)</span>
-              <input className="compare-control" type="number" min={0} step={1000} value={price} onChange={(e) => setPrice(Number(e.target.value) || 0)} />
+              <input className="compare-control" type="number" min={0} step={1000} value={priceText} onChange={(e) => { setPriceText(e.target.value); setPrice(Number(e.target.value) || 0); }} onBlur={() => setPriceText(String(price))} />
             </label>
             <label className="field">
               <span className="field-label">Số lượng</span>
-              <input className="compare-control" type="number" min={1} step={1} value={quantity} onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))} />
+              <input className="compare-control" type="number" min={1} step={1} value={quantityText} onChange={(e) => { setQuantityText(e.target.value); setQuantity(Math.max(1, Math.round(Number(e.target.value)) || 1)); }} onBlur={() => setQuantityText(String(quantity))} />
             </label>
             <button className="button button-primary" type="submit" disabled={isLoading || !product.trim()}>
               {isLoading ? "Đang tra phí..." : "So sánh"}
