@@ -372,3 +372,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .shop-qr-badge-manual { background: #fff4ce; color: #7a5f0e; }
 .search-empty { color: #8a5a10; }
 .link-button { margin-left: 4px; border: 0; padding: 0; background: none; color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.unit-note { margin: 6px 0 0; color: #6b7d74; font-size: 10px; line-height: 1.45; }

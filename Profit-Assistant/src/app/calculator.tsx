@@ -316,6 +316,8 @@ export default function Calculator({ feeCatalog }: Props) {
       return null;
     }
   }, [params]);
+  /** Shopee, TikTok: người bán đặt giá niêm yết cho từng món, không chốt từng đơn như Facebook. */
+  const isMarketplace = params.platform !== "facebook";
   /** Shopee "Ngành khác" chưa có phí sàn: không báo lãi với phí 0% (lãi sẽ cao hơn thực tế). */
   const needsFeeInput = params.platform === "shopee" && params.category === "khac" && params.platformFeeRate === 0;
   /** Trợ lý chưa đọc được giá bán/giá vốn: không báo lãi bằng số cũ còn trong ô. */
@@ -384,6 +386,8 @@ export default function Calculator({ feeCatalog }: Props) {
     updateParams({
       platform,
       customerOffer: 0,
+      // Trên sàn luôn tính từng món (đơn 1 món là trường hợp phí cao nhất).
+      quantity: platform === "facebook" ? params.quantity : 1,
       platformFeeRate: defaultFee.rate,
       transactionRate: defaultFee.transactionRate,
       taxRate: platform === "facebook" ? 0 : 0.015,
@@ -597,7 +601,7 @@ export default function Calculator({ feeCatalog }: Props) {
         unitPrice: fields.unitPrice ?? base.unitPrice,
         customerOffer: fields.customerOffer ?? base.customerOffer,
         unitCost: fields.unitCost ?? base.unitCost,
-        quantity: fields.quantity ?? base.quantity,
+        quantity: nextPlatform === "facebook" ? fields.quantity ?? base.quantity : 1,
         shopDiscount: fields.shopDiscount ?? base.shopDiscount,
         targetMargin: fields.targetMargin ?? base.targetMargin,
         // Shop chịu ship thì khách không trả ship.
@@ -648,7 +652,7 @@ export default function Calculator({ feeCatalog }: Props) {
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
         try {
           const calculated = calculateOrder(nextParams);
-          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm, số lượng ${nextParams.quantity}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
+          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm${nextPlatform === "facebook" ? `, số lượng ${nextParams.quantity}` : ""}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
           try {
             const replyResponse = await fetch("/api/quote", {
               method: "POST",
@@ -950,7 +954,10 @@ export default function Calculator({ feeCatalog }: Props) {
             <section className="card inputs-card">
               <div className="section-heading">
                 <span className="section-number">03</span>
-                <div><h2>Thông tin đơn hàng</h2><p>Sửa thông số nào, kết quả cập nhật ngay.</p></div>
+                <div>
+                  <h2>{isMarketplace ? "Sản phẩm niêm yết" : "Thông tin đơn hàng"}</h2>
+                  <p>{isMarketplace ? "Tính cho từng món. Sửa thông số nào, kết quả cập nhật ngay." : "Sửa thông số nào, kết quả cập nhật ngay."}</p>
+                </div>
               </div>
 
               <div className="input-grid">
@@ -961,7 +968,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 </label>
                 <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
                 <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" hint="Gồm giá nhập và đóng gói." missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
-                <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />
+                {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" hint="Mức giảm trên mỗi sản phẩm." onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
                 {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" hint="Để trống hoặc nhập 0 nếu chưa có giá trả." onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
@@ -1085,11 +1092,15 @@ export default function Calculator({ feeCatalog }: Props) {
                 <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
                   {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
                 </button>
-                <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !shownResult}>
-                  {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
-                </button>
+                {!isMarketplace && (
+                  <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !shownResult}>
+                    {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
+                  </button>
+                )}
                 <span className="calculate-hint">
-                  Kết quả tự cập nhật khi bạn sửa dữ liệu. Đơn đã lưu xem ở <Link href="/don-da-chot">Đơn đã chốt</Link>.
+                  {isMarketplace
+                    ? <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Nhiều sản phẩm cùng lúc: dùng <Link href="/phan-tich">Phân tích bảng hàng</Link>.</>
+                    : <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Đơn đã lưu xem ở <Link href="/don-da-chot">Đơn đã chốt</Link>.</>}
                 </span>
                 {orderSaveNote && <span className={`order-save-note order-save-${orderSaveNote.tone}`} role="status">{orderSaveNote.text}</span>}
               </div>
@@ -1101,12 +1112,13 @@ export default function Calculator({ feeCatalog }: Props) {
               <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}</div>
               {shownResult && result ? (
                 <>
-                  <p className="result-caption">Lãi ròng mỗi sản phẩm</p>
+                  <p className="result-caption">{isMarketplace ? "Lãi ròng mỗi món" : "Lãi ròng mỗi sản phẩm"}</p>
                   <details className="explain-number">
                     <summary><h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2><span className="explain-hint"><span className="hint-default">⌄ Xem cách tính</span><span className="hint-hover">↗ Bấm để xem công thức</span></span></summary>
                     <div className="formula-panel"><b>Lãi ròng / sản phẩm = (Doanh thu − tất cả khoản trừ) ÷ số lượng</b><code>({currency(result.revenue)} − {currency(result.totalDeductions)}) ÷ {params.quantity} = {currency(result.unitProfit)}</code><p>Doanh thu {currency(result.revenue)} trừ giá vốn, phí sàn, phí thanh toán, quảng cáo, vận chuyển và thuế bên dưới.</p></div>
                   </details>
-                  <div className="result-context"><details className="inline-explain"><summary>Tổng đơn {currency(Math.round(result.totalProfit))}</summary><div className="formula-panel"><b>Lãi mỗi sản phẩm × số lượng</b><code>{currency(result.unitProfit)} × {params.quantity} = {currency(result.totalProfit)}</code></div></details><span>·</span><details className="inline-explain"><summary>Biên lãi {formatPercent(result.margin)}</summary><div className="formula-panel"><b>Lãi ròng toàn đơn ÷ doanh thu</b><code>{currency(result.totalProfit)} ÷ {currency(result.revenue)} = {formatPercent(result.margin)}</code><p>Tỷ lệ này tính trên doanh thu sau khuyến mãi.</p></div></details></div>
+                  <div className="result-context">{!isMarketplace && <><details className="inline-explain"><summary>Tổng đơn {currency(Math.round(result.totalProfit))}</summary><div className="formula-panel"><b>Lãi mỗi sản phẩm × số lượng</b><code>{currency(result.unitProfit)} × {params.quantity} = {currency(result.totalProfit)}</code></div></details><span>·</span></>}<details className="inline-explain"><summary>Biên lãi {formatPercent(result.margin)}</summary><div className="formula-panel"><b>Lãi ròng toàn đơn ÷ doanh thu</b><code>{currency(result.totalProfit)} ÷ {currency(result.revenue)} = {formatPercent(result.margin)}</code><p>Tỷ lệ này tính trên doanh thu sau khuyến mãi.</p></div></details></div>
+                  {isMarketplace && <p className="unit-note">Tính cho đơn 1 món, trường hợp phí cao nhất. Khách mua nhiều món trong một đơn thì phí mỗi đơn chia đều, lãi mỗi món cao hơn.</p>}
                   <div className="profit-bar" aria-label="Phân bổ doanh thu">
                     <span className="bar-cost" style={{ width: `${revenueWidth}%` }} />
                     <span className="bar-fees" style={{ width: `${deductionsWidth}%` }} />
@@ -1115,7 +1127,7 @@ export default function Calculator({ feeCatalog }: Props) {
                   <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
                   <div className="result-metrics">
                     <details className="metric-explain"><summary><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi = 0 để tìm giá bán</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo %))</code><p>Giá niêm yết làm tròn lên đến đồng; phí voucher Xtra có trần 50.000đ/sản phẩm.</p></div></details>
-                    <details className="metric-explain"><summary><span>Giá đạt lãi mục tiêu</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
+                    <details className="metric-explain"><summary><span>{isMarketplace ? "Giá nên niêm yết" : "Giá đạt lãi mục tiêu"}</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
                   </div>
                   <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
                   <details className="breakdown" open>
@@ -1137,7 +1149,7 @@ export default function Calculator({ feeCatalog }: Props) {
               )}
             </section>
 
-            <section className="message-card">
+            {!isMarketplace && <section className="message-card">
               <div className="message-heading"><div><span className="result-kicker">TRẢ LỜI KHÁCH HÀNG</span><h2>Tin nhắn gợi ý</h2></div><span className="message-spark">✳</span></div>
               <p className="message-intro">Dùng mẫu tự động hoặc nhờ AI viết lại lời cho tự nhiên hơn.</p>
               <textarea className="message-editor" value={messageValue} onChange={(event) => setDraftOverride(event.target.value)} aria-label="Tin nhắn gợi ý có thể chỉnh sửa" />
@@ -1146,7 +1158,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <button className="button button-outline" type="button" onClick={writeMessage} disabled={isWorking}>{aiAvailable ? "✦ Nhờ AI viết" : "✦ Tạo tin mẫu"}</button>
               </div>
               <p className="message-safety">{aiAvailable ? "AI chỉ viết lời. Mọi con số vẫn lấy từ công thức." : "Tin mẫu chạy hoàn toàn cục bộ, không cần API key."}</p>
-            </section>
+            </section>}
 
             <div className="source-card">
               <span className="source-icon">i</span>
