@@ -39,6 +39,7 @@ const QuoteActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("extract"),
     message: z.string().trim().max(3000).default(""),
+    latestMessage: z.string().trim().max(2000).optional(),
     image: z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().max(7_000_000) }).optional(),
     images: z.array(z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().max(7_000_000) })).max(2).optional(),
   }).refine((value) => value.message.length > 0 || Boolean(value.image) || Boolean(value.images?.length), "Cần tin nhắn hoặc ảnh."),
@@ -126,6 +127,8 @@ export async function POST(request: Request): Promise<Response> {
           parts: [
           { text: [
           "Đọc tin nhắn và các ảnh hội thoại được cung cấp để trích thông số đơn hàng.",
+          "Tin nhắn mới nhất là nguồn cập nhật ưu tiên cao nhất: nếu nó nêu giá, số lượng, địa chỉ, cân nặng hoặc cách thanh toán mới, phải trả đúng giá trị mới đó, ghi đè dữ liệu cũ cùng trường. Chỉ giữ dữ liệu cũ cho trường mà tin mới không nhắc tới.",
+          "Nếu người bán hỏi tình huống giả định như 'nếu bán giá X thì sao', hãy trích X làm mức giá của tình huống cần tính, không lặp lại mức giá cũ.",
           "Nếu người bán nói thông tin đã có trong ảnh trước, hãy kiểm tra lại các ảnh đính kèm trước khi hỏi lại. Chỉ dùng ảnh thuộc đơn hiện tại; bỏ qua ảnh của sản phẩm/đơn khác.",
           "Không tự đoán. Không có dữ liệu thì trả null. Quy đổi 150k thành 150000 đồng, 1,5 triệu thành 1500000 đồng.",
           [
@@ -151,7 +154,8 @@ export async function POST(request: Request): Promise<Response> {
             "- province/ward: tỉnh thành và phường xã nơi khách nhận, trích từ địa chỉ giao hàng.",
             "- weightGrams: cân nặng kiện hàng theo gram. Không đoán nếu không được nêu.",
           ].join("\n"),
-          `Tin nhắn:\n${action.message || "Đọc thông tin đơn hàng trong ảnh hội thoại này."}`,
+          `Lịch sử đơn hiện tại:\n${action.message || "Không có."}`,
+          `Tin nhắn mới nhất cần cập nhật trước tiên:\n${action.latestMessage || action.message || "Đọc thông tin đơn hàng trong ảnh hội thoại này."}`,
           ].join("\n\n") },
           ...(action.image ? [{ inlineData: { mimeType: action.image.mimeType, data: action.image.data } }] : []),
           ...(action.images ?? []).map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } })),
@@ -222,12 +226,13 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const prompt = [
-      "Trả lời câu hỏi mới nhất của người bán bằng tiếng Việt, tự nhiên như đang trò chuyện. Dùng ngữ cảnh hội thoại để hiểu câu hỏi tiếp nối; nếu câu hỏi vượt ngoài dữ liệu đơn hàng thì nói rõ giới hạn.",
+      "Trả lời câu hỏi mới nhất như một trợ lý bán hàng đang trò chuyện, bằng tiếng Việt tự nhiên. Dùng ngữ cảnh để hiểu câu nối tiếp và tập trung vào thay đổi hoặc điều người bán đang hỏi.",
+      "Không mở đầu bằng mẫu 'Mình hiểu đơn...' và không lặp lại toàn bộ thông tin đơn, lãi, biên lãi, giá hòa vốn nếu người bán không hỏi các mục đó.",
       "Viết số tiền dạng 300.000đ và phần trăm dạng 26%.",
       action.conversationContext ? `Ngữ cảnh hội thoại trước đó:\n${action.conversationContext}` : "",
       `Câu hỏi mới nhất: ${action.userQuestion}`,
-      "Chỉ được nhắc các con số đúng nguyên văn từ dữ liệu bên dưới; không tính thêm số và không bịa biểu phí.",
-      "Không tư vấn thuế. Nói rõ đây là ước tính theo giả định đã nhập. Tối đa 3 câu.",
+      "Các kết quả công thức bên dưới là nguồn sự thật. Không tự tính lại, không đổi hoặc bịa con số; chỉ dùng số tiền/phần trăm có trong dữ liệu. Nếu cần nêu phép so sánh chưa có sẵn, diễn đạt định tính thay vì tự tính số mới.",
+      "Không tư vấn thuế. Tối đa 3 câu.",
       `Sản phẩm: ${action.productName || "chưa rõ"}`,
       `Giá sau khuyến mãi mỗi sản phẩm: ${result.salePricePerUnit} đồng`,
       `Giá lẻ: ${action.params.unitPrice} đồng`,
@@ -283,6 +288,22 @@ export async function POST(request: Request): Promise<Response> {
       };
       if (message && findUnverifiedNumbers(message, allowed).length === 0) {
         return Response.json({ message, source: "gemini" });
+      }
+      if (message) {
+        const conversationalRewrite = await generateContent({
+          contents: [
+            "Viết lại câu trả lời thành lời nhắn hội thoại tự nhiên, ngắn gọn, tập trung đúng câu hỏi mới nhất của người bán.",
+            "Không viết bất kỳ chữ số, số tiền, phần trăm hay phép tính nào. Không lặp lại toàn bộ đơn. Trả lời tối đa 3 câu.",
+            action.conversationContext ? `Ngữ cảnh:\n${action.conversationContext}` : "",
+            `Câu hỏi mới nhất: ${action.userQuestion}`,
+            `Ý cần trả lời: ${message}`,
+          ].filter(Boolean).join("\n\n"),
+          config: { temperature: 0.5 },
+        });
+        const rewrite = conversationalRewrite.text?.trim();
+        if (rewrite && findUnverifiedNumbers(rewrite, { amounts: [], rates: [] }).length === 0) {
+          return Response.json({ message: rewrite, source: "gemini" });
+        }
       }
     } catch (error) {
       console.error("Không tạo được tin nhắn bằng Gemini, dùng mẫu cục bộ:", error);

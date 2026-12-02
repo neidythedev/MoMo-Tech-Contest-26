@@ -131,6 +131,19 @@ function desiredUnitProfitFromMessage(message: string): number | null {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
+function explicitPerItemPrice(message: string, kind: "retail" | "wholesale"): number | null {
+  const cue = kind === "wholesale"
+    ? /(?:giá\s*sỉ|bán\s*sỉ|sỉ\s+\d|khách\s*(?:chốt|trả)|chốt\s+giá)/iu
+    : /(?:giá\s*lẻ|bán\s*lẻ)/iu;
+  if (!cue.test(message)) return null;
+  const match = /mỗi\s+(?:1\s*)?(?:đôi|sản phẩm|sp|cái|chiếc)\s*(?:(?:là|giá)\s*)?([\d][\d.,]*)\s*(k|nghìn|ngàn|triệu|tr|đồng|đ)?/iu.exec(message);
+  if (!match) return null;
+  const amount = match[2]
+    ? Number(match[1].replace(",", ".")) * (["triệu", "tr"].includes(match[2].toLowerCase()) ? 1_000_000 : ["k", "nghìn", "ngàn"].includes(match[2].toLowerCase()) ? 1_000 : 1)
+    : Number(match[1].replace(/[.,]/g, ""));
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
 function getRateFromCatalog(rows: FeeCatalogRow[], platform: Platform, category: Category) {
   const matches = rows.filter((row) => row.platform === platform && row.category === category);
   if (matches.length === 0 && platform === "tiktok" && category === "khac") return 0.14;
@@ -593,7 +606,7 @@ export default function Calculator({ feeCatalog }: Props) {
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất và ảnh thuộc đơn mới, không lấy giá, giá vốn, số lượng, ship, COD hay địa chỉ của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung thông tin hoặc nói thông tin đã có trong ảnh trước, hãy đối chiếu lại các ảnh được gửi trong lượt hiện tại và các ảnh gần nhất của đơn này. Chỉ trích xuất điều người bán hoặc khách đã nói; câu hỏi trợ lý chỉ là ngữ cảnh để hiểu câu trả lời, không phải dữ kiện. Nếu một thông tin chưa được nêu thì để null, tuyệt đối không mặc định số lượng, địa chỉ, cân nặng, người chịu ship hay phí COD.\n\n${turnsToSend}`, images: imagePayloads }),
+        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất và ảnh thuộc đơn mới, không lấy giá, giá vốn, số lượng, ship, COD hay địa chỉ của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung thông tin hoặc nói thông tin đã có trong ảnh trước, hãy đối chiếu lại các ảnh được gửi trong lượt hiện tại và các ảnh gần nhất của đơn này. Chỉ trích xuất điều người bán hoặc khách đã nói; câu hỏi trợ lý chỉ là ngữ cảnh để hiểu câu trả lời, không phải dữ kiện. Nếu một thông tin chưa được nêu thì để null, tuyệt đối không mặc định số lượng, địa chỉ, cân nặng, người chịu ship hay phí COD.\n\n${turnsToSend}`, latestMessage: message, images: imagePayloads }),
       });
       setChatImage(null);
       const data = await response.json();
@@ -611,20 +624,23 @@ export default function Calculator({ feeCatalog }: Props) {
       const isNewOrder = !chatOrderStartedRef.current
         || Boolean(fields.platform && fields.platform !== params.platform)
         || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
-      const orderUserText = history
+      const orderUserTurns = history
         .slice(isNewOrder ? history.length - 1 : chatOrderStartIndexRef.current)
         .filter((turn) => turn.role === "user")
-        .map((turn) => turn.content)
-        .join("\n");
+        .map((turn) => turn.content);
+      const orderUserText = orderUserTurns.join("\n");
       // Don't accept a number as unit cost unless the seller explicitly described it as cost/purchase price.
       const hasExplicitUnitCost = /(?:giá\s*vốn|giá\s*nhập|tiền\s*nhập|nhập\s*hàng|mua\s*vào|cost)/iu.test(orderUserText);
       const extractedUnitCost = hasExplicitUnitCost
         ? fields.unitCost
         : fields.unitCost != null ? 0 : null;
+      const latestWholesalePrice = explicitPerItemPrice(message, "wholesale");
+      const latestRetailPrice = explicitPerItemPrice(message, "retail");
+      const customerOfferTotal = latestWholesalePrice == null ? fields.customerOfferTotal : null;
       const offerQuantity = fields.quantity ?? (isNewOrder ? null : params.quantity);
-      const offerPerUnit = fields.customerOfferTotal != null
-        ? offerQuantity && offerQuantity > 0 ? Math.round(fields.customerOfferTotal / offerQuantity) : null
-        : fields.customerOffer;
+      const offerPerUnit = latestWholesalePrice ?? (customerOfferTotal != null
+        ? offerQuantity && offerQuantity > 0 ? Math.round(customerOfferTotal / offerQuantity) : null
+        : fields.customerOffer);
       chatOrderStartedRef.current = true;
       setChatOrderStarted(true);
       if (isNewOrder) chatOrderStartIndexRef.current = history.length - 1;
@@ -666,7 +682,7 @@ export default function Calculator({ feeCatalog }: Props) {
         platform: nextPlatform,
         category: keptFee ? params.category : nextCategory,
         platformFeeRate: keptFee ? params.platformFeeRate : defaultFee.rate,
-        unitPrice: fields.unitPrice ?? base.unitPrice,
+        unitPrice: latestRetailPrice ?? (latestWholesalePrice != null ? base.unitPrice : fields.unitPrice ?? base.unitPrice),
         customerOffer: offerPerUnit ?? base.customerOffer,
         unitCost: extractedUnitCost ?? base.unitCost,
         quantity: nextPlatform === "facebook" ? fields.quantity ?? base.quantity : 1,
@@ -709,8 +725,8 @@ export default function Calculator({ feeCatalog }: Props) {
       // A follow-up may only say "I want 18,000 net profit"; keep the per-item basis
       // from an earlier user message in this same order instead of sending it to Gemini.
       const desiredUnitProfit = desiredUnitProfitFromMessage(orderUserText);
-      if (desiredUnitProfit == null && fields.customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
-        notes += ` Giá khách chốt ${currency(fields.customerOfferTotal)} cho cả ${offerQuantity} sản phẩm, tương đương ${currency(offerPerUnit ?? 0)}/sản phẩm.`;
+      if (desiredUnitProfit == null && customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
+        notes += ` Giá sỉ ${currency(customerOfferTotal)} cho cả ${offerQuantity} sản phẩm, tương đương ${currency(offerPerUnit ?? 0)}/sản phẩm.`;
       }
       // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
       const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
@@ -809,7 +825,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 params: nextParams,
                 productName: nextProductName,
                 userQuestion: message,
-                conversationContext: userTurns.slice(0, -1).join("\n"),
+                conversationContext: orderUserTurns.slice(0, -1).join("\n"),
               }),
             });
             const replyData = await replyResponse.json();
