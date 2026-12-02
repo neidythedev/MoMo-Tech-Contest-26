@@ -323,7 +323,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   display: grid;
   grid-template-columns: 228px minmax(0, 1fr);
   background: var(--frame-bg);
-  transition: background-color .25s ease;
 }
 .app-frame[data-platform="shopee"] { --accent: #ee4d2d; --accent-strong: #c43a1c; --accent-soft: #fff0ea; --frame-bg: #fff5f0; }
 .app-frame[data-platform="facebook"] { --accent: #1877f2; --accent-strong: #0f5cc0; --accent-soft: #e7f0fe; --frame-bg: #eef3fb; }
@@ -335,12 +334,32 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .app-main { min-width: 0; }
 
 .side-nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 22px; padding: 20px 14px; border-right: 1px solid var(--line); background: #fff; }
-.side-brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px; color: var(--ink); text-decoration: none; }
-.side-brand-mark { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 11px; background: var(--sun); font-size: 18px; font-weight: 800; }
-.side-brand-name { font-size: 17px; letter-spacing: -.03em; white-space: nowrap; }
+.side-brand { display: flex; align-items: center; min-height: 36px; padding: 2px 10px; text-decoration: none; }
+.side-brand img { display: block; }
+.logo-mark, .logo-on-dark { display: none !important; }
+[data-platform="tiktok"] .logo-word.logo-on-dark { display: block !important; }
+[data-platform="tiktok"] .logo-word.logo-on-light { display: none !important; }
+.side-toggle { display: flex; align-items: center; gap: 11px; margin-top: auto; border: 0; border-radius: 11px; padding: 10px 12px; background: transparent; color: #6b7f76; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
+.side-toggle svg { flex: 0 0 auto; }
+.side-toggle:hover { background: var(--soft); color: var(--ink); }
+[data-platform="tiktok"] .side-toggle { color: #9a9eaa; }
+[data-platform="tiktok"] .side-toggle:hover { background: #2b2d35; color: #fff; }
+/* Menu thu gọn: chỉ còn icon. */
+.app-frame { transition: grid-template-columns .2s ease, background-color .25s ease; }
+.app-frame.nav-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+.nav-collapsed .side-nav { align-items: center; padding: 20px 10px; }
+.nav-collapsed .side-brand { justify-content: center; padding: 3px 0; }
+.app-frame.nav-collapsed .side-brand .logo-word { display: none !important; }
+.nav-collapsed .logo-mark.logo-on-light { display: block !important; }
+[data-platform="tiktok"].nav-collapsed .logo-mark.logo-on-light { display: none !important; }
+[data-platform="tiktok"].nav-collapsed .logo-mark.logo-on-dark { display: block !important; }
+.nav-collapsed .side-link, .nav-collapsed .side-toggle { justify-content: center; padding: 10px; }
+.nav-collapsed .side-link span, .nav-collapsed .side-toggle span { display: none; }
 .side-nav ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .side-link { display: flex; align-items: center; gap: 11px; border-radius: 11px; padding: 10px 12px; color: #4b6158; font-size: 13px; font-weight: 600; text-decoration: none; transition: background .15s, color .15s; }
 .side-link svg { flex: 0 0 auto; }
+.side-nav { overflow: hidden; }
+.side-link span, .side-toggle span { white-space: nowrap; }
 .side-link:hover { background: var(--soft); color: var(--ink); }
 .side-link.active { background: var(--accent-soft); color: var(--accent-strong); }
 [data-platform="tiktok"] .side-nav { border-color: #33353e; background: #1b1c22; }
@@ -443,10 +462,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .side-nav ul { display: flex; gap: 2px; margin-left: auto; }
   .side-link { padding: 9px; }
   .side-link span { display: none; }
+  /* Màn hẹp: menu đã là thanh icon nên không cần nút thu gọn. */
+  .app-frame.nav-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .nav-collapsed .side-nav { padding: 8px 12px; }
+  .side-toggle { display: none; }
 }
 @media (max-width: 620px) {
   .calc-topbar { width: calc(100% - 28px); padding-top: 14px; }
-  .side-brand-name { display: none; }
   .platform-switch { width: 100%; }
   .platform-option { flex: 1; padding: 6px; font-size: 12px; }
   .fees-card { padding: 10px 16px; }

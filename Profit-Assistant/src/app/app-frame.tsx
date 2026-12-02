@@ -1,8 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 type Platform = "shopee" | "tiktok" | "facebook";
 
@@ -49,18 +50,53 @@ function Icon({ name }: { name: (typeof NAV)[number]["icon"] }) {
   }
 }
 
+/** Menu thu gọn hay mở, lưu trong trình duyệt để giữ nguyên khi chuyển trang. */
+const NAV_COLLAPSED_KEY = "tlt-nav-collapsed";
+const navListeners = new Set<() => void>();
+
+function subscribeNav(listener: () => void) {
+  navListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    navListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readNavCollapsed() {
+  try {
+    return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setNavCollapsed(collapsed: boolean) {
+  try {
+    localStorage.setItem(NAV_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Trình duyệt chặn lưu trữ: bỏ qua, menu vẫn giữ trạng thái cũ.
+  }
+  navListeners.forEach((listener) => listener());
+}
+
 /**
- * Khung chung của mọi trang: menu bên trái có icon, nội dung bên phải.
+ * Khung chung của mọi trang: menu bên trái có icon (thu gọn được), nội dung bên phải.
  * `platform` (chỉ trang Tính lãi) đổi màu chủ đạo theo sàn đang chọn.
  */
 export default function AppFrame({ children, platform, className }: { children: ReactNode; platform?: Platform; className?: string }) {
   const pathname = usePathname();
+  const collapsed = useSyncExternalStore(subscribeNav, readNavCollapsed, () => false);
+  const classes = ["app-frame", collapsed && "nav-collapsed", className].filter(Boolean).join(" ");
+  const toggleLabel = collapsed ? "Mở rộng menu" : "Thu gọn menu";
   return (
-    <div className={`app-frame${className ? ` ${className}` : ""}`} data-platform={platform}>
+    <div className={classes} data-platform={platform}>
       <nav className="side-nav" aria-label="Menu chính">
-        <Link className="side-brand" href="/" aria-label="Tính lãi thật">
-          <span className="side-brand-mark" aria-hidden="true">₫</span>
-          <span className="side-brand-name">tính lãi <b>thật</b></span>
+        <Link className="side-brand" href="/" aria-label="OPUS, về trang Tính lãi">
+          <Image className="logo-word logo-on-light" src="/assets/opus-wordmark.png" alt="" width={86} height={32} priority />
+          <Image className="logo-word logo-on-dark" src="/assets/opus-wordmark-dark.png" alt="" width={86} height={32} priority />
+          <Image className="logo-mark logo-on-light" src="/assets/opus-mark.png" alt="" width={30} height={30} />
+          <Image className="logo-mark logo-on-dark" src="/assets/opus-mark-dark.png" alt="" width={30} height={30} />
         </Link>
         <ul>
           {NAV.map((item) => {
@@ -75,6 +111,14 @@ export default function AppFrame({ children, platform, className }: { children: 
             );
           })}
         </ul>
+        <button className="side-toggle" type="button" onClick={() => setNavCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M9 4v16" />
+            <path d={collapsed ? "m13 10 2 2-2 2" : "m15 10-2 2 2 2"} />
+          </svg>
+          <span>Thu gọn</span>
+        </button>
       </nav>
       <div className="app-main">{children}</div>
     </div>
