@@ -7,6 +7,7 @@ import {
   catalogRowLabel,
   findCatalogRows,
   summarizeRates,
+  type CatalogCategory,
   type CatalogPlatform,
   type FeeCatalogRow,
 } from "@/lib/fees/catalog";
@@ -36,8 +37,9 @@ export function lookupProductFee(
   name: string,
   platform: CatalogPlatform,
   catalog: readonly FeeCatalogRow[],
+  category?: CatalogCategory,
 ): ProductFee {
-  const pool = findCatalogRows(catalog, { platform });
+  const pool = findCatalogRows(catalog, { platform, category });
   const scored = scoreRows(name, pool);
   if (scored.length === 0) return defaultFee(platform, pool);
 
@@ -66,9 +68,9 @@ export function lookupProductFee(
   return defaultFee(platform, pool);
 }
 
-export function lookupPlatformFees(name: string, catalog: readonly FeeCatalogRow[]): PlatformFees {
+export function lookupPlatformFees(name: string, catalog: readonly FeeCatalogRow[], category?: CatalogCategory): PlatformFees {
   return {
-    shopee: lookupProductFee(name, "shopee", catalog),
-    tiktok: lookupProductFee(name, "tiktok", catalog),
+    shopee: lookupProductFee(name, "shopee", catalog, category),
+    tiktok: lookupProductFee(name, "tiktok", catalog, category),
   };
 }

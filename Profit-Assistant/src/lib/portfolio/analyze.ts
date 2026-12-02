@@ -390,6 +390,7 @@ function feeSourceText(fee: PlatformFees[CatalogPlatform]): string {
 export function resultCsvRows(analysis: PortfolioAnalysis): (string | number | null)[][] {
   const header = [
     "Tên món hàng",
+    "Ngành hàng",
     "Giá nhập",
     "Số lượng",
     "Lãi mong muốn",
@@ -419,6 +420,7 @@ export function resultCsvRows(analysis: PortfolioAnalysis): (string | number | n
       const best = product.best ? product.results[product.best] : null;
       return [
         product.input.name,
+        product.input.category === "thoi_trang" ? "Thời trang" : product.input.category === "van_phong_pham" ? "Văn phòng phẩm" : product.input.category === "sac_dep" ? "Làm đẹp" : null,
         product.input.cost,
         product.input.quantity,
         percent(product.targetMargin),

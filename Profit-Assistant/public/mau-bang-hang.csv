@@ -1,11 +1,16 @@
-Tên món hàng,Giá nhập,Giá bán,Số lượng,% lãi mong muốn
-Áo khoác nữ,150000,299000,20,20
-Áo thun nam,60000,129000,40,20
-Đầm nữ,180000,349000,12,25
-Son môi,70000,159000,30,25
-Kem chống nắng,120000,189000,25,20
-Sữa rửa mặt,55000,99000,35,20
-Sổ tay,18000,45000,60,25
-Bút bi,2500,6000,200,20
-Bình giữ nhiệt,95000,169000,15,20
-Túi tote,45000,,20,30
+Tên món hàng,Ngành hàng,Giá nhập,Giá bán,Số lượng,% lãi mong muốn
+Áo khoác nữ,Thời trang,150000,299000,20,20
+Áo thun nam,Thời trang,60000,129000,40,20
+Đầm nữ,Thời trang,180000,349000,12,25
+Son môi,Làm đẹp,70000,159000,30,25
+Kem chống nắng,Làm đẹp,120000,189000,25,20
+Sữa rửa mặt,Làm đẹp,55000,99000,35,20
+Sổ tay,Văn phòng phẩm,18000,45000,60,25
+Bút bi,Văn phòng phẩm,2500,6000,200,20
+Bình giữ nhiệt,Văn phòng phẩm,95000,169000,15,20
+Túi tote canvas,Thời trang,38000,99000,20,20
+Giày sneaker,Thời trang,240000,499000,3,25
+Ví da mini,Thời trang,95000,219000,6,20
+Kẹp tóc set 5 chiếc,Thời trang,18000,59000,25,25
+Bút highlight,Văn phòng phẩm,5000,12000,80,20
+Kem dưỡng ẩm,Làm đẹp,85000,179000,10,25

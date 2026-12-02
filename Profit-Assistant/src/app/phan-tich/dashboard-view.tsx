@@ -167,7 +167,7 @@ export default function DashboardView() {
             <small>
               {source
                 ? `${source.products.length} mặt hàng · phí sàn lấy từ bảng phí chính thức đã duyệt`
-                : "Cột cần có: Tên món hàng, Giá nhập, Giá bán (hoặc % lãi mong muốn), Số lượng."}
+                : "Cột cần có: Tên món hàng, Giá nhập, Giá bán (hoặc % lãi mong muốn), Số lượng. Có thể thêm Ngành hàng (Thời trang, Văn phòng phẩm, Làm đẹp); nếu để trống, Gemini sẽ phân loại."}
             </small>
           </div>
           <div className="dash-actions">

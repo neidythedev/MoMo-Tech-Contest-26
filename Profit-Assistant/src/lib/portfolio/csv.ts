@@ -3,8 +3,12 @@
  * và ghi file CSV kết quả. Không phụ thuộc trình duyệt hay server nên dùng được ở cả hai nơi.
  */
 
+export type ProductCategory = "thoi_trang" | "van_phong_pham" | "sac_dep";
+
 export interface ProductInput {
   name: string;
+  /** Optional declared category; missing categories are classified by Gemini before fee lookup. */
+  category?: ProductCategory;
   /** Giá nhập/giá vốn một món (đồng). */
   cost: number;
   /** Giá bán một món; null thì app tính giá để đạt lãi mong muốn. */
@@ -86,6 +90,7 @@ export function parseVietnameseNumber(value: string | undefined): number | null 
 
 const COLUMN_NAMES = {
   name: ["tenmonhang", "mathang", "tensanpham", "sanpham", "tenhang", "product", "productname", "name", "ten"],
+  category: ["nganhhang", "nganh", "category", "industry"],
   cost: ["gianhap", "giavon", "giavonmotmon", "cost", "unitcost"],
   price: ["giaban", "giabanmongmuon", "giadexuat", "price", "unitprice", "sellingprice"],
   quantity: ["soluong", "sl", "quantity", "qty", "tonkho"],
@@ -105,6 +110,15 @@ const COLUMN_NAMES = {
   ],
 } as const;
 
+export function parseProductCategory(value: string | undefined): ProductCategory | null {
+  const key = value?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "") ?? "";
+  if (!key) return null;
+  if (["thoitrang", "fashion", "quanao"].includes(key)) return "thoi_trang";
+  if (["vanphongpham", "office", "officesupplies", "dungcuhoctap"].includes(key)) return "van_phong_pham";
+  if (["sacdep", "lamdep", "beauty", "mypham"].includes(key)) return "sac_dep";
+  throw new ProductCsvError("Ngành hàng không hợp lệ. Dùng Thời trang, Văn phòng phẩm hoặc Làm đẹp.");
+}
+
 /** Bỏ đơn vị trong ngoặc: "Giá nhập (đ)" → "gianhap". */
 const headerKey = (header: string) => normalizeHeader(header.replace(/\(.*?\)/g, ""));
 
@@ -115,6 +129,7 @@ export function parseProductCsv(text: string): ProductInput[] {
   const column = (names: readonly string[]) => headers.findIndex((header) => names.includes(header));
   const index = {
     name: column(COLUMN_NAMES.name),
+    category: column(COLUMN_NAMES.category),
     cost: column(COLUMN_NAMES.cost),
     price: column(COLUMN_NAMES.price),
     quantity: column(COLUMN_NAMES.quantity),
@@ -142,7 +157,13 @@ export function parseProductCsv(text: string): ProductInput[] {
     if (targetMargin !== null && (targetMargin < 0 || targetMargin > 0.8)) {
       throw new ProductCsvError(`Dòng ${line}: % lãi mong muốn phải từ 0 đến 80%.`);
     }
-    return { name: row[index.name]?.trim() || `Món hàng ${i + 1}`, cost, price, quantity, targetMargin };
+    let category: ProductCategory | null;
+    try {
+      category = index.category < 0 ? null : parseProductCategory(row[index.category]);
+    } catch {
+      throw new ProductCsvError(`Dòng ${line}: ngành hàng không hợp lệ. Dùng Thời trang, Văn phòng phẩm hoặc Làm đẹp.`);
+    }
+    return { name: row[index.name]?.trim() || `Món hàng ${i + 1}`, ...(category ? { category } : {}), cost, price, quantity, targetMargin };
   });
 }
 

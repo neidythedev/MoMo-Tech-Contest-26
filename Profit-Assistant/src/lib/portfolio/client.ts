@@ -10,15 +10,15 @@ export interface StoredPortfolio {
   text: string;
 }
 
-export async function fetchPortfolioFees(products: readonly ProductInput[]): Promise<PlatformFees[]> {
+export async function fetchPortfolioFees(products: readonly ProductInput[]): Promise<{ fees: PlatformFees[]; categories: NonNullable<ProductInput["category"]>[] }> {
   const response = await fetch("/api/portfolio/fees", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ names: products.map((product) => product.name) }),
+    body: JSON.stringify({ names: products.map((product) => product.name), categories: products.map((product) => product.category ?? null) }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error ?? "Không lấy được phí sàn cho các món hàng.");
-  return data.fees as PlatformFees[];
+  return { fees: data.fees as PlatformFees[], categories: data.categories as NonNullable<ProductInput["category"]>[] };
 }
 
 export async function analyzeCsvText(
@@ -26,7 +26,8 @@ export async function analyzeCsvText(
   assumptions: Assumptions = DEFAULT_ASSUMPTIONS,
 ): Promise<{ products: ProductInput[]; fees: PlatformFees[]; analysis: PortfolioAnalysis }> {
   const products = parseProductCsv(text);
-  const fees = await fetchPortfolioFees(products);
+  const { fees, categories } = await fetchPortfolioFees(products);
+  products.forEach((product, index) => { product.category = categories[index]; });
   return { products, fees, analysis: analyzePortfolio(products, fees, assumptions) };
 }
 

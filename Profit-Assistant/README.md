@@ -36,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Mở http://localhost:3000. **Không cần API key** để dùng máy tính lãi, bảng phí đóng gói sẵn, phân tích CSV và báo giá ship tạm tính. Các phần khác bật khi có biến môi trường:
+Mở http://localhost:3000. **Không cần API key** để dùng máy tính lãi, bảng phí đóng gói sẵn, CSV có cột ngành hàng, và báo giá ship tạm tính. Nếu CSV bỏ trống ngành hàng, cần `GEMINI_API_KEY` để Gemini phân loại vào thời trang, văn phòng phẩm hoặc làm đẹp. Các phần AI khác cũng bật khi có biến môi trường:
 
 ```powershell
 Copy-Item .env.example .env.local
