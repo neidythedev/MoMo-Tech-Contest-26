@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Tính lãi thật — Profit Assistant",
+  title: "OPUS-Profit Assistant",
   description: "Tính lãi ròng, giá hòa vốn và chuẩn bị câu trả lời khách trước khi chốt đơn.",
 };
 
