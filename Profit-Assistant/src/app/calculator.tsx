@@ -155,7 +155,6 @@ function sameProduct(a: string, b: string): boolean {
 /** Nhắc phần ship: Facebook shop tự gửi hàng nên ship ảnh hưởng thẳng tới lãi. */
 function shippingNote(
   fields: { customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null },
-  params: OrderCalculationInput,
 ): string {
   const read: string[] = [];
   if (fields.customerShipping != null) read.push(`khách trả ship ${currency(fields.customerShipping)}`);
@@ -300,6 +299,7 @@ export default function Calculator({ feeCatalog }: Props) {
   const userEditedRef = useRef(false);
   /** Đã có tin nhắn đơn hàng nào trong chat chưa; tin đầu tiên luôn là một đơn mới. */
   const chatOrderStartedRef = useRef(false);
+  const [chatOrderStarted, setChatOrderStarted] = useState(false);
   /** Sàn đang chọn, để bỏ kết quả dò phí trả về muộn của sàn cũ. */
   const platformRef = useRef(params.platform);
   useEffect(() => {
@@ -367,10 +367,10 @@ export default function Calculator({ feeCatalog }: Props) {
     missingFields.includes("unitCost") ||
     missingFields.includes("unitPrice") ||
     params.unitPrice <= 0 ||
-    (!chatOrderStartedRef.current && params.unitCost <= 0) ||
+    (!chatOrderStarted && params.unitCost <= 0) ||
     (params.platform !== "facebook" && !productName.trim());
-  const missingChatShipping = params.platform === "facebook" && chatOrderStartedRef.current && !chatShipping.shippingAmountKnown;
-  const missingChatInfo = chatOrderStartedRef.current && missingFields.length > 0;
+  const missingChatShipping = params.platform === "facebook" && chatOrderStarted && !chatShipping.shippingAmountKnown;
+  const missingChatInfo = chatOrderStarted && missingFields.length > 0;
   const shownResult = needsFeeInput || missingPrice || missingChatShipping || missingChatInfo ? null : result;
 
   useEffect(() => {
@@ -594,6 +594,7 @@ export default function Calculator({ feeCatalog }: Props) {
         || Boolean(fields.platform && fields.platform !== params.platform)
         || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
       chatOrderStartedRef.current = true;
+      setChatOrderStarted(true);
       const base: OrderCalculationInput = isNewOrder
         ? { ...params, unitPrice: 0, unitCost: 0, customerOffer: 0, shopDiscount: 0, quantity: 1, customerShipping: 0, shopShipping: 0, codFee: 0 }
         : params;
@@ -671,9 +672,14 @@ export default function Calculator({ feeCatalog }: Props) {
       const { note: feeNote, foundCategory, foundRate } = keptFee
         ? { note: ` Phí sàn theo đúng nhóm ${feeRowLabel(keptFee)} (${formatPercent(keptFee.rate)}).`, foundCategory: keptFee.category as Category, foundRate: keptFee.rate }
         : await matchFeeForProduct(nextPlatform, knownCategory, aiName || productName.trim());
-      if (foundRate !== null) nextParams.platformFeeRate = foundRate;
-      let notes = feeNote + shippingNote(fields, nextParams);
-      if (foundCategory) nextParams.category = foundCategory;
+      if (foundRate !== null || foundCategory) {
+        nextParams = {
+          ...nextParams,
+          ...(foundRate !== null ? { platformFeeRate: foundRate } : {}),
+          ...(foundCategory ? { category: foundCategory } : {}),
+        };
+      }
+      let notes = feeNote + shippingNote(fields);
       // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
       const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
       const missingKeys = requiredFields(nextPlatform).filter((field) => {
@@ -728,10 +734,13 @@ export default function Calculator({ feeCatalog }: Props) {
           }
           const quote = shippingData as { total: number; source: "ghtk" | "estimate" };
           if (quote.source !== "ghtk") throw new Error("Chưa nhận được giá ship trực tiếp từ GHTK nên mình chưa tính lãi.");
-          nextParams.customerShipping = nextShipping.shippingPayer === "customer" ? quote.total : 0;
-          nextParams.shopShipping = nextShipping.shippingPayer === "shop" ? quote.total : 0;
-          nextShipping.shippingAmountKnown = true;
-          setChatShipping(nextShipping);
+          nextParams = {
+            ...nextParams,
+            customerShipping: nextShipping.shippingPayer === "customer" ? quote.total : 0,
+            shopShipping: nextShipping.shippingPayer === "shop" ? quote.total : 0,
+          };
+          const shippingWithQuote = { ...nextShipping, shippingAmountKnown: true };
+          setChatShipping(shippingWithQuote);
           notes += ` Đã lấy phí ship thật từ GHTK: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`;
           updateParams(nextParams);
         }
@@ -1033,7 +1042,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 </label>
                 <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
                 <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
-                {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} emptyWhenMissing={chatOrderStartedRef.current && isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
+                {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} emptyWhenMissing={chatOrderStarted && isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
                 {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
