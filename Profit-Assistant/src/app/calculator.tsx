@@ -16,6 +16,7 @@ import { buildCustomerReply } from "@/lib/calc/customer-reply";
 import {
   calculateOrder,
   getRepresentativeRate,
+  priceForUnitProfit,
   type OrderCalculation,
   type OrderCalculationInput,
 } from "@/lib/calc/order";
@@ -41,7 +42,7 @@ type CsvPreviewRow = { name: string; shopeeProfit: number | null; tiktokProfit: 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
 type OrderField =
   | "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity"
-  | "shippingPayer" | "paymentMethod" | "pickProvince" | "pickWard" | "province" | "ward" | "weightGrams";
+  | "paymentMethod" | "pickProvince" | "pickWard" | "province" | "ward" | "weightGrams";
 
 type ShippingConversation = {
   shippingPayer: "shop" | "customer" | null;
@@ -55,7 +56,7 @@ type ShippingConversation = {
 };
 
 const emptyShippingConversation = (): ShippingConversation => ({
-  shippingPayer: null,
+  shippingPayer: "shop",
   paymentMethod: null,
   pickProvince: null,
   pickWard: null,
@@ -72,7 +73,6 @@ const orderFieldLabels: Record<OrderField, string> = {
   unitPrice: "giá bán",
   unitCost: "giá vốn",
   quantity: "số lượng",
-  shippingPayer: "ai chịu phí ship",
   paymentMethod: "hình thức thanh toán (COD hay chuyển trước)",
   pickProvince: "tỉnh/thành nơi gửi",
   pickWard: "phường/xã nơi gửi",
@@ -122,6 +122,15 @@ const currency = (amount: number | null | undefined) =>
     ? "Chưa xác định"
     : `${Math.round(amount).toLocaleString("vi-VN")}đ`;
 
+function desiredUnitProfitFromMessage(message: string): number | null {
+  const amountMatch = /(?:lãi|lời|lợi nhuận)(?:\s*ròng)?(?:\s*mục tiêu)?\s*(?:là|đạt|khoảng)?\s*([\d][\d.,]*)\s*(k|nghìn|ngàn|triệu)?/iu.exec(message);
+  if (!amountMatch || !/(?:mỗi|một)\s*(?:đôi|sản phẩm|sp|cái|chiếc)|\/\s*(?:đôi|sp|sản phẩm)/iu.test(message)) return null;
+  const amount = amountMatch[2]
+    ? Number(amountMatch[1].replace(",", ".")) * (amountMatch[2].toLowerCase() === "triệu" ? 1_000_000 : 1_000)
+    : Number(amountMatch[1].replace(/[.,]/g, ""));
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
 function getRateFromCatalog(rows: FeeCatalogRow[], platform: Platform, category: Category) {
   const matches = rows.filter((row) => row.platform === platform && row.category === category);
   if (matches.length === 0 && platform === "tiktok" && category === "khac") return 0.14;
@@ -139,7 +148,7 @@ function feeRowLabel(row: FeeCatalogRow) {
 /** Ô trợ lý cần hỏi khi tin nhắn không có. */
 function requiredFields(platform: Platform): OrderField[] {
   const base = platform === "facebook"
-    ? ["platform", "productName", "unitPrice", "unitCost", "quantity", "shippingPayer", "paymentMethod"] as OrderField[]
+    ? ["platform", "productName", "unitPrice", "unitCost", "quantity", "paymentMethod"] as OrderField[]
     : ["platform", "category", "productName", "unitPrice", "unitCost"] as OrderField[];
   return base;
 }
@@ -624,7 +633,7 @@ export default function Calculator({ feeCatalog }: Props) {
         : params;
       const previousShipping = isNewOrder ? emptyShippingConversation() : chatShipping;
       const nextShipping: ShippingConversation = {
-        shippingPayer: fields.shippingPayer ?? previousShipping.shippingPayer,
+        shippingPayer: fields.shippingPayer ?? previousShipping.shippingPayer ?? "shop",
         paymentMethod: fields.paymentMethod ?? previousShipping.paymentMethod,
         pickProvince: fields.pickProvince ?? previousShipping.pickProvince,
         pickWard: fields.pickWard ?? previousShipping.pickWard,
@@ -697,13 +706,13 @@ export default function Calculator({ feeCatalog }: Props) {
         };
       }
       let notes = feeNote + shippingNote(fields);
-      if (fields.customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
+      const desiredUnitProfit = desiredUnitProfitFromMessage(message);
+      if (desiredUnitProfit == null && fields.customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
         notes += ` Giá khách chốt ${currency(fields.customerOfferTotal)} cho cả ${offerQuantity} sản phẩm, tương đương ${currency(offerPerUnit ?? 0)}/sản phẩm.`;
       }
       // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
       const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
       const missingKeys = requiredFields(nextPlatform).filter((field) => {
-        if (field === "shippingPayer") return nextPlatform === "facebook" && !nextShipping.shippingPayer;
         if (field === "paymentMethod") return nextPlatform === "facebook" && !nextShipping.paymentMethod;
         if (field === "productName") return !aiName && (isNewOrder || !productName.trim());
         if (field === "category") return !fields.category && !foundCategory && stillAsking(field);
@@ -766,9 +775,30 @@ export default function Calculator({ feeCatalog }: Props) {
         }
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
         try {
+          let requiredSalePrice: number | null = null;
+          if (desiredUnitProfit != null) {
+            requiredSalePrice = priceForUnitProfit(nextParams, desiredUnitProfit);
+            if (requiredSalePrice != null && nextPlatform === "facebook") {
+              const currentSalePrice = nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice;
+              const offerRatio = nextParams.unitPrice > 0 && currentSalePrice > 0
+                ? currentSalePrice / nextParams.unitPrice
+                : 1;
+              const newListPrice = Math.ceil(requiredSalePrice / offerRatio);
+              const newCustomerOffer = Math.ceil(newListPrice * offerRatio);
+              nextParams = { ...nextParams, unitPrice: newListPrice, customerOffer: newCustomerOffer };
+              updateParams(nextParams);
+            } else if (requiredSalePrice != null) {
+              nextParams = { ...nextParams, unitPrice: requiredSalePrice + nextParams.shopDiscount };
+              updateParams(nextParams);
+            }
+          }
           const calculated = calculateOrder(nextParams);
-          let answer = `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm${nextPlatform === "facebook" ? `, số lượng ${nextParams.quantity}` : ""}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
-          try {
+          let answer = desiredUnitProfit != null
+            ? requiredSalePrice == null
+              ? `Với các chi phí hiện tại, mình chưa tìm được mức giá trong giới hạn tính toán để đạt lãi ${currency(desiredUnitProfit)}/sản phẩm. Bạn kiểm tra lại giá vốn và phí ship nhé.${notes ? `\n\n${notes.trim()}` : ""}`
+              : `Để đạt ít nhất ${currency(desiredUnitProfit)} lãi ròng mỗi đôi, giá sỉ cần khoảng ${currency(nextParams.customerOffer)}/đôi (tổng ${currency(nextParams.customerOffer * nextParams.quantity)} cho ${nextParams.quantity} đôi). Giữ tỷ lệ giảm giá hiện tại, giá lẻ nên tăng lên khoảng ${currency(nextParams.unitPrice)}/đôi. Mình đã cập nhật hai mức giá này vào bảng; lãi sau cập nhật khoảng ${currency(calculated.unitProfit)}/đôi.${notes ? `\n\n${notes.trim()}` : ""}`
+            : `Mình hiểu đơn ${nextProductName}: ${categoryLabels[nextParams.category]} trên ${nextPlatform === "tiktok" ? "TikTok Shop" : nextPlatform === "shopee" ? "Shopee" : "Facebook"}, giá bán ${currency(nextPlatform === "facebook" && nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice)}, giá vốn ${currency(nextParams.unitCost)}/sản phẩm${nextPlatform === "facebook" ? `, số lượng ${nextParams.quantity}` : ""}.${notes}\n\nTheo các thông số hiện tại, lãi ròng khoảng ${currency(calculated.unitProfit)}/sản phẩm (tổng đơn ${currency(calculated.totalProfit)}), biên lãi ${formatPercent(calculated.margin)}. Giá hòa vốn ước tính ${currency(calculated.breakEvenPrice)}. Bạn có thể hỏi tiếp như “nếu giảm giá 20 nghìn thì sao?”; mình sẽ tính lại theo thông tin mới.`;
+          if (desiredUnitProfit == null) try {
             const replyResponse = await fetch("/api/quote", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -957,10 +987,10 @@ export default function Calculator({ feeCatalog }: Props) {
   const profitWidth = result?.revenue ? Math.max(0, 100 - revenueWidth - deductionsWidth) : 0;
   const facebookPriceAdvice = params.platform === "facebook" && params.customerOffer > 0 && result
     ? params.customerOffer >= params.unitPrice
-      ? "Giá khách trả đã chạm hoặc vượt giá shop đang chào; shop có thể cân nhắc chốt."
+      ? "Giá sỉ đã chạm hoặc vượt giá lẻ; shop có thể cân nhắc chốt."
       : params.customerOffer >= (result.targetPrice ?? result.breakEvenPrice ?? Number.POSITIVE_INFINITY)
-        ? "Giá khách trả cao hơn giá đáy theo mục tiêu; shop có thể trả giá lại quanh mức này."
-        : "Giá khách trả thấp hơn giá đáy; cân nhắc từ chối hoặc đề nghị lại mức cao hơn."
+        ? "Giá sỉ cao hơn giá đáy theo mục tiêu; shop có thể cân nhắc chốt mức này."
+        : "Giá sỉ thấp hơn giá đáy; cân nhắc từ chối hoặc đề nghị mức cao hơn."
     : null;
 
   return (
@@ -1060,11 +1090,11 @@ export default function Calculator({ feeCatalog }: Props) {
                   <input className="text-control" value={productName} onChange={(event) => { setProductName(event.target.value); setMissingFields((current) => current.filter((field) => field !== "productName")); setDraftOverride(null); }} placeholder="Ví dụ: Áo khoác nữ" />
                   {isMissing("productName") && <span className="missing-note">Nhập tên sản phẩm để tìm đúng phí sàn.</span>}
                 </label>
-                <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
+                <NumericField label={params.platform === "facebook" ? "Giá lẻ" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
                 <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
                 {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} emptyWhenMissing={chatOrderStarted && isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
-                {params.platform === "facebook" && <NumericField label="Giá khách trả / sản phẩm" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
+                {params.platform === "facebook" && <NumericField label="Giá sỉ" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
 
               {params.platform !== "facebook" && (

@@ -151,6 +151,30 @@ export function calculateOrder(rawInput: OrderCalculationInput): OrderCalculatio
   };
 }
 
+/** Find the lowest whole-dong selling price that reaches a requested net profit per item. */
+export function priceForUnitProfit(rawInput: OrderCalculationInput, targetUnitProfit: number): number | null {
+  const input = OrderCalculationInputSchema.parse(rawInput);
+  if (!Number.isFinite(targetUnitProfit) || targetUnitProfit < 0) return null;
+
+  const profitAt = (salePrice: number) => calculateOrder({
+    ...input,
+    ...(input.platform === "facebook"
+      ? { customerOffer: salePrice }
+      : { unitPrice: salePrice + input.shopDiscount }),
+  }).unitProfit;
+
+  const maxPrice = 1_000_000_000;
+  if (profitAt(maxPrice) < targetUnitProfit) return null;
+  let low = 1;
+  let high = maxPrice;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (profitAt(middle) >= targetUnitProfit) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 export function getRepresentativeRate(rates: number[]): number {
   if (rates.length === 0) return 0;
   const counts = new Map<number, number>();
