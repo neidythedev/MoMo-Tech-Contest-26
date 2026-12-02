@@ -449,6 +449,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .result-rail span { font-size: 12px; font-weight: 700; letter-spacing: .04em; }
 .result-rail b { color: #17734f; font-size: 15px; font-variant-numeric: tabular-nums; }
 .result-rail b.loss { color: var(--red); }
+/* Vừa tính xong mà cột đang thu gọn: dải kết quả nháy vài lần và gắn nhãn "Mới" đến khi người dùng mở. */
+.result-collapsed .result-rail { position: relative; }
+.result-collapsed .result-rail.has-update { border-color: var(--accent); color: var(--accent-strong); animation: rail-pulse 1.1s ease-out 3; }
+.rail-badge { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); border-radius: 999px; padding: 1px 7px; background: var(--accent); color: #fff; font-size: 10px; font-style: normal; font-weight: 700; }
+@keyframes rail-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .result-collapsed .result-rail.has-update { animation: none; }
+}
 
 @media (max-width: 930px) {
   .collapse-button, .result-collapsed .result-rail { display: none; }

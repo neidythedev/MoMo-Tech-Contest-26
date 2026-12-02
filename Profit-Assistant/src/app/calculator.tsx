@@ -246,7 +246,10 @@ export default function Calculator({ feeCatalog }: Props) {
   const csvInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const [resultCollapsed, setResultCollapsed] = useState(false);
+  /** Cột kết quả mặc định thu gọn; mỗi lần tính xong thì tăng số đếm để dải kết quả nháy báo. */
+  const [resultCollapsed, setResultCollapsed] = useState(true);
+  const [resultUpdates, setResultUpdates] = useState(0);
+  const [seenResultUpdates, setSeenResultUpdates] = useState(0);
   const [conversation, setConversation] = useState<ChatMessage[]>([
     { role: "assistant", content: "Chào bạn! Kể mình nghe về đơn hàng hoặc dán tin nhắn khách. Mình sẽ hỏi thêm nếu còn thiếu dữ liệu, rồi giải thích cách tính lãi." },
   ]);
@@ -430,6 +433,7 @@ export default function Calculator({ feeCatalog }: Props) {
       if (!response.ok) throw new Error(data.error ?? "Không tính được đơn hàng.");
       setStatusText("Đã tính bằng công thức trên máy chủ. Các ô vẫn tính lại tức thì khi bạn sửa.");
       setStatusTone("success");
+      setResultUpdates((count) => count + 1);
     } catch (error) {
       setStatusText(error instanceof Error ? error.message : "Không kết nối được máy chủ.");
       setStatusTone("error");
@@ -640,6 +644,7 @@ export default function Calculator({ feeCatalog }: Props) {
           }]);
           setStatusText("Đã tính từ công thức và cập nhật kết quả bên cạnh.");
           setStatusTone("success");
+          setResultUpdates((count) => count + 1);
         } catch {
           setConversation([...history, { role: "assistant", content: `Mình đã ghi nhận thông tin nhưng chưa tính được với tổ hợp thông số này. Bạn kiểm tra lại giá và phí giúp mình nhé.${notes}` }]);
           setStatusText("Cần kiểm tra lại thông số.");
@@ -1042,14 +1047,23 @@ export default function Calculator({ feeCatalog }: Props) {
           </div>
 
           <aside className="right-column" id="ketqua">
-            <button className="result-rail" type="button" onClick={() => setResultCollapsed(false)} aria-expanded={false} aria-controls="ketqua-noidung" title="Mở kết quả">
+            <button
+              key={resultUpdates}
+              className={resultUpdates > seenResultUpdates ? "result-rail has-update" : "result-rail"}
+              type="button"
+              onClick={() => { setResultCollapsed(false); setSeenResultUpdates(resultUpdates); }}
+              aria-expanded={false}
+              aria-controls="ketqua-noidung"
+              title="Mở kết quả"
+            >
+              {resultUpdates > seenResultUpdates && <i className="rail-badge">Mới</i>}
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
               <span>Kết quả</span>
               {shownResult && result && <b className={result.unitProfit < 0 ? "loss" : undefined}>{currency(Math.round(result.unitProfit))}</b>}
             </button>
             <div className="right-content" id="ketqua-noidung">
               <section className="result-card">
-                <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}<button className="collapse-button" type="button" onClick={() => setResultCollapsed(true)} aria-expanded={true} aria-controls="ketqua-noidung" aria-label="Thu gọn cột kết quả" title="Thu gọn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button></div>
+                <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}<button className="collapse-button" type="button" onClick={() => { setResultCollapsed(true); setSeenResultUpdates(resultUpdates); }} aria-expanded={true} aria-controls="ketqua-noidung" aria-label="Thu gọn cột kết quả" title="Thu gọn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button></div>
                 {shownResult && result ? (
                   <>
                     <p className="result-caption">{isMarketplace ? "Lãi ròng mỗi món" : "Lãi ròng mỗi sản phẩm"}</p>
