@@ -66,7 +66,7 @@ describe("analyzePortfolio", () => {
     // 200.000 − 31.000 phí ngành − 12.000 thanh toán − 3.000 phí đơn − 3.000 thuế − 100.000 vốn.
     expect(shopee.unitProfit).toBe(51_000);
     expect(shopee.totalProfit).toBe(510_000);
-    expect(shopee.unit).toEqual({ cost: 100_000, platformFee: 31_000, paymentFee: 12_000, fixedFee: 3_000, tax: 3_000, marketing: 0, profit: 51_000 });
+    expect(shopee.unit).toEqual({ cost: 100_000, platformFee: 31_000, paymentFee: 12_000, fixedFee: 3_000, voucherXtra: 0, piShip: 0, tax: 3_000, advertising: 0, shippingAndCod: 0, profit: 51_000 });
     expect(analysis.products[0].best).toBe("tiktok");
     expect(analysis.products[0].bestAdvantage).toBe(110_000);
     expect(analysis.capital).toBe(1_000_000);
