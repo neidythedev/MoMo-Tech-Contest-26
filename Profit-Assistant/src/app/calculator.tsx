@@ -1150,6 +1150,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 </div>
                 {params.platform === "facebook" && (
                   <ShippingEstimator
+                    key={JSON.stringify([chatShipping.pickProvince, chatShipping.pickWard, chatShipping.province, chatShipping.ward, chatShipping.weightGrams])}
                     orderValue={(params.customerOffer > 0 ? params.customerOffer : params.unitPrice) * params.quantity}
                     prefill={{
                       pickProvince: chatShipping.pickProvince ?? "",

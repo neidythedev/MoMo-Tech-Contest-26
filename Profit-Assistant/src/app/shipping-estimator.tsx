@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { ShippingQuote } from "@/lib/shipping/types";
 
 const money = (amount: number) => `${amount.toLocaleString("vi-VN")}đ`;
@@ -16,20 +16,10 @@ type Props = {
 
 /** Báo giá ship cho đơn Facebook (shop tự gửi hàng). GHTK nếu đã có token, không thì giá tạm tính. */
 export default function ShippingEstimator({ orderValue, prefill, onApply }: Props) {
-  const [form, setForm] = useState({ pickProvince: "", pickWard: "", province: "", ward: "", weightGrams: 500 });
+  const [form, setForm] = useState(() => ({ pickProvince: "", pickWard: "", province: "", ward: "", weightGrams: 500, ...prefill }));
   const [quote, setQuote] = useState<ShippingQuote | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!prefill) return;
-    setForm((current) => {
-      const next = { ...current, ...prefill };
-      if (next.pickProvince === current.pickProvince && next.pickWard === current.pickWard && next.province === current.province && next.ward === current.ward && next.weightGrams === current.weightGrams) return current;
-      return next;
-    });
-    setQuote(null);
-  }, [prefill?.pickProvince, prefill?.pickWard, prefill?.province, prefill?.ward, prefill?.weightGrams]);
 
   const update = (patch: Partial<typeof form>) => {
     setForm((current) => ({ ...current, ...patch }));
