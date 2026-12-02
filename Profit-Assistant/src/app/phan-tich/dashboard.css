@@ -13,7 +13,6 @@
   --grid: #e6ece8;
 }
 
-.dash-back { color: var(--green); font-weight: 600; text-decoration: none; }
 .dash-hero h1 { max-width: 720px; }
 
 .dash-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }

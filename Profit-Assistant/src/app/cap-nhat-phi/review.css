@@ -1,11 +1,5 @@
 /* Trang /cap-nhat-phi. Class có tiền tố review- vì dự án nạp mọi file .css như CSS toàn cục. */
 
-.review-back {
-  color: var(--green);
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .review-section {
   margin-top: 20px;
 }

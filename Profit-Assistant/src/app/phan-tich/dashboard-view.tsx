@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import AppFrame from "../app-frame";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   analyzePortfolio,
@@ -142,14 +142,7 @@ export default function DashboardView() {
   const hideTip = () => setTip(null);
 
   return (
-    <div className="app-shell dash-root">
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="Về trang tính lãi">
-          <span className="brand-mark" aria-hidden="true">₫</span>
-          <span className="brand-name">tính lãi <b>thật</b></span>
-        </Link>
-        <Link className="dash-back" href="/">← Về máy tính lãi</Link>
-      </header>
+    <AppFrame className="dash-root">
 
       <main className="page-wrap">
         <div className="hero-copy dash-hero">
@@ -263,7 +256,7 @@ export default function DashboardView() {
           {tip.lines.map((line) => <span key={line}>{line}</span>)}
         </div>
       )}
-    </div>
+    </AppFrame>
   );
 }
 

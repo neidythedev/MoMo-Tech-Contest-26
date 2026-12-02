@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeeMatchResult } from "@/lib/agents/fee-matcher";
 import type feeCatalogData from "@/lib/fees/fee-catalog.json";
+import AppFrame from "./app-frame";
 import ShippingEstimator from "./shipping-estimator";
 import PaymentComparison from "./payment-comparison";
 import { PLATFORM_NAMES, resultCsvRows } from "@/lib/portfolio/analyze";
@@ -56,6 +57,8 @@ const categoryLabels: Record<Category, string> = {
   sac_dep: "Sắc đẹp",
   khac: "Ngành khác",
 };
+/** Ngành có trong bảng phí; "Ngành khác" không hiện thành nút, chỉ dùng khi trợ lý không xếp được ngành. */
+const CATEGORY_CHIPS: Category[] = ["thoi_trang", "van_phong_pham", "sac_dep"];
 
 const sourceLinks: Record<"shopee" | "tiktok", string> = {
   shopee: "https://banhang.shopee.vn/edu/article/2139",
@@ -241,6 +244,9 @@ export default function Calculator({ feeCatalog }: Props) {
   const [orderSaveNote, setOrderSaveNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [resultCollapsed, setResultCollapsed] = useState(false);
   const [conversation, setConversation] = useState<ChatMessage[]>([
     { role: "assistant", content: "Chào bạn! Kể mình nghe về đơn hàng hoặc dán tin nhắn khách. Mình sẽ hỏi thêm nếu còn thiếu dữ liệu, rồi giải thích cách tính lãi." },
   ]);
@@ -262,6 +268,23 @@ export default function Calculator({ feeCatalog }: Props) {
   useEffect(() => {
     platformRef.current = params.platform;
   }, [params.platform]);
+
+  // Menu "+" đóng khi bấm ra ngoài hoặc nhấn Esc.
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!attachMenuRef.current?.contains(event.target as Node)) setAttachMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAttachMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [attachMenuOpen]);
 
   const matchingFees = useMemo(
     () => catalog.filter((row) => row.platform === params.platform && row.category === params.category),
@@ -390,48 +413,6 @@ export default function Calculator({ feeCatalog }: Props) {
     updateParams({ category, platformFeeRate: defaultFee.rate, transactionRate: defaultFee.transactionRate });
     setSelectedFeeId("");
     setFeeChoices([]);
-  }
-
-  function applyExample(kind: "shopee" | "tiktok" | "facebook") {
-    const examplePrice = kind === "shopee" ? 300_000 : kind === "tiktok" ? 159_000 : 260_000;
-    const exampleCost = kind === "tiktok" ? 80_000 : 150_000;
-    const exampleFee = kind === "shopee"
-      ? catalog.find((row) => row.id === INITIAL_FEE_ID)
-      : kind === "tiktok"
-        ? catalog.find((row) => row.platform === "tiktok" && row.category === "sac_dep" && row.level3.toLocaleLowerCase("vi").includes("son môi"))
-        : undefined;
-    const base = {
-      ...initialParams,
-      platform: kind,
-      unitPrice: examplePrice,
-      customerOffer: kind === "facebook" ? 220_000 : 0,
-      unitCost: exampleCost,
-      quantity: 1,
-      customerShipping: 0,
-      shopShipping: 0,
-      codFee: kind === "facebook" ? 5_000 : 0,
-      adPerOrder: kind === "facebook" ? 10_000 : 0,
-      transactionRate: kind === "facebook" ? 0 : 0.06,
-      taxRate: kind === "facebook" ? 0 : 0.015,
-      orderFee: kind === "facebook" ? 0 : 3_000,
-      platformFeeRate: kind === "facebook" ? 0 : exampleFee?.rate ?? getRateFromCatalog(catalog, kind, kind === "tiktok" ? "sac_dep" : "thoi_trang"),
-      category: kind === "tiktok" ? "sac_dep" : "thoi_trang",
-    } satisfies OrderCalculationInput;
-    setParams(base);
-    setProductName(kind === "facebook" ? "áo khoác" : kind === "tiktok" ? "son môi" : "áo khoác nữ");
-    setSelectedFeeId(exampleFee?.id ?? "");
-    setFeeChoices([]);
-    setMissingFields([]);
-    setAsk(
-        kind === "facebook"
-        ? "Khách trả 220k cho áo khoác mình đang chào 260k. Giá vốn 150k, COD 5k, quảng cáo 10k/đơn."
-        : kind === "tiktok"
-          ? "Son môi giá vốn 80k, bán 159k trên TikTok Shop. Muốn lãi 20% thì nên bán giá nào?"
-          : "Mình bán áo khoác nữ trên Shopee, giá vốn 150k, định bán 300k. Lãi bao nhiêu?",
-    );
-    setDraftOverride(null);
-    setStatusText("Đã nạp tình huống mẫu. Bạn có thể sửa mọi thông số.");
-    setStatusTone("success");
   }
 
   async function calculateOnServer() {
@@ -829,135 +810,106 @@ export default function Calculator({ feeCatalog }: Props) {
     : null;
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#top" aria-label="Tính lãi thật, về đầu trang">
-          <span className="brand-logo-crop"><img src="/assets/opus-profit-assistant-lockup.png" alt="Opus Profit Assistant" /></span>
-        </a>
-        <div className="topbar-right">
-          <Link className="mode-pill" href="/don-da-chot">Đơn Facebook đã chốt</Link>
-          <Link className="mode-pill" href="/phan-tich">Phân tích bảng hàng</Link>
-          <Link className="mode-pill" href="/cap-nhat-phi">Cập nhật bảng phí</Link>
-          <span className={`mode-pill ${storageMode === "supabase" ? "mode-db" : ""}`}>
-            <span className="status-dot" />
-            {storageMode === "supabase" ? "Supabase" : "JSON cục bộ"}
-          </span>
+    <AppFrame platform={params.platform}>
+      <header className="calc-topbar">
+        <div className="calc-title">
+          <h1>Tính lãi thật</h1>
           <span className={`ai-pill ${aiAvailable ? "ai-on" : ""}`}>
-            <span className="ai-spark">✦</span>
-            {aiAvailable ? "Trợ lý AI sẵn sàng" : "Công thức đang hoạt động"}
+            <span className="status-dot" />
+            {aiAvailable ? "Trợ lý AI sẵn sàng" : "Đang dùng công thức"}
           </span>
+        </div>
+        <div className={isMissing("platform") ? "platform-switch group-missing" : "platform-switch"} role="group" aria-label="Chọn nền tảng bán hàng">
+          {(["shopee", "tiktok", "facebook"] as const).map((platform) => (
+            <button
+              key={platform}
+              type="button"
+              className={params.platform === platform ? `platform-option ${platform} active` : `platform-option ${platform}`}
+              aria-pressed={params.platform === platform}
+              title={platform === "facebook" ? "Khách trả giá" : "Giá niêm yết"}
+              onClick={() => changePlatform(platform)}
+            >
+              <span className="platform-icon" aria-hidden="true">{platform === "shopee" ? "S" : platform === "tiktok" ? "♪" : "f"}</span>
+              {platform === "shopee" ? "Shopee" : platform === "tiktok" ? "TikTok Shop" : "Facebook"}
+            </button>
+          ))}
         </div>
       </header>
 
       <main id="top" className="page-wrap">
-        <div className="hero-copy">
-          <p className="eyebrow">MOMO TECHDAY 2026 <span>•</span> TRỢ LÝ BÁN HÀNG</p>
-          <h1>Chốt đơn sáng suốt,<br /><em>lãi thật trong tay.</em></h1>
-          <p className="hero-description">
-            Tính đủ phí trước khi chốt. Biết giá hòa vốn và chọn cách trả lời khách tự tin hơn.
-          </p>
-        </div>
-
-        <div className="workspace-grid">
+        <div className={resultCollapsed ? "workspace-grid result-collapsed" : "workspace-grid"}>
           <div className="left-column">
-            <section className="card platform-card">
-              <div className="section-heading">
-                <span className="section-number">01</span>
-                <div><h2>Bạn đang bán ở đâu?</h2><p>Chọn kênh để áp dụng đúng khoản phí.</p></div>
-              </div>
-              <div className={isMissing("platform") ? "platform-tabs group-missing" : "platform-tabs"} role="group" aria-label="Chọn nền tảng bán hàng">
-                {(["shopee", "tiktok", "facebook"] as const).map((platform) => (
-                  <button
-                    key={platform}
-                    type="button"
-                    className={params.platform === platform ? "platform-tab active" : "platform-tab"}
-                    aria-pressed={params.platform === platform}
-                    onClick={() => changePlatform(platform)}
-                  >
-                    <span className={`platform-icon ${platform}`}>
-                      {platform === "shopee" ? "S" : platform === "tiktok" ? "♪" : "f"}
-                    </span>
-                    <span>{platform === "shopee" ? "Shopee" : platform === "tiktok" ? "TikTok Shop" : "Facebook"}</span>
-                    <small>{platform === "facebook" ? "Khách trả giá" : "Giá niêm yết"}</small>
-                  </button>
-                ))}
-              </div>
-            </section>
-
             <section className="card assistant-card">
-              <div className="section-heading">
-                <span className="section-number">02</span>
-                <div><h2>Trò chuyện với trợ lý</h2><p>Bổ sung thông tin qua nhiều lượt; bạn có thể hỏi lại hoặc đổi giả định.</p></div>
-                <span className="heading-spark" aria-hidden="true">✳</span>
-              </div>
-              <div className="chat-thread" role="log" aria-live="polite" aria-label="Lịch sử trò chuyện">
-                {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}{turn.role === "user" && turn.fileName && <div className="chat-file-attachment"><span>CSV</span><b>{turn.fileName}</b></div>}<p>{turn.content}</p>{turn.csvPreview && <div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Lãi/món Shopee</th><th>Lãi/món TikTok</th><th>Nên bán ở</th></tr></thead><tbody>{turn.csvPreview.map((row, rowIndex) => <tr key={`${row.name}-${rowIndex}`}><td>{row.name}</td><td>{currency(row.shopeeProfit)}</td><td>{currency(row.tiktokProfit)}</td><td>{row.best}</td></tr>)}</tbody></table></div>}{turn.csvContent && <button className="button button-outline csv-download-button" type="button" onClick={() => downloadCsv(turn.csvContent!, turn.fileName || "loi-nhuan.csv")}>Tải CSV kết quả ↓</button>}{turn.dashboardLink && <Link className="button button-primary csv-download-button" href="/phan-tich">Mở dashboard phân tích →</Link>}</div>)}
-                {isWorking && <div className="chat-typing" role="status"><span className="typing-dots">•••</span> Đang đọc thông tin và tính toán...</div>}
-              </div>
-              <div className="chat-compose">
-                <textarea
-                  className="ask-input"
-                  value={ask}
-                  onChange={(event) => setAsk(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendChatMessage(); } }}
-                  placeholder="Ví dụ: Giá vốn 150k, mình bán áo khoác 300k trên Shopee..."
-                  aria-label="Tin nhắn gửi trợ lý"
-                  maxLength={3000}
-                  rows={2}
-                />
-                {chatImage && <div className="attachment-preview"><img src={chatImage.dataUrl} alt="Ảnh sắp gửi" /><span>Ảnh chat đã sẵn sàng</span><button type="button" onClick={() => setChatImage(null)} aria-label="Bỏ ảnh">×</button></div>}
-                {chatCsvFile && <div className="csv-attachment-preview"><span className="csv-file-icon">CSV</span><b>{chatCsvFile.name}</b><small>{(chatCsvFile.size / 1024).toFixed(0)} KB</small><button type="button" onClick={() => setChatCsvFile(null)} aria-label="Bỏ file CSV">×</button></div>}
-                <div className="chat-tools">
-                  <input ref={imageInputRef} className="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void handleImageUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-                  <input ref={csvInputRef} className="hidden-file-input" type="file" accept=".csv,text/csv" onChange={(event) => { handleCsvFileSelect(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-                  <button className="button button-outline" type="button" disabled={Boolean(chatCsvFile)} onClick={() => imageInputRef.current?.click()}>＋ Thêm ảnh chat</button>
-                  <button className="button button-outline" type="button" disabled={Boolean(chatImage)} onClick={() => csvInputRef.current?.click()}>＋ Đính kèm CSV</button>
-                  <button className="button button-primary chat-send" type="button" onClick={sendChatMessage} disabled={isWorking || (!ask.trim() && !chatImage && !chatCsvFile)}>{isWorking ? "Đang xử lý..." : chatCsvFile ? "Gửi file và phân tích ↗" : "Gửi tin nhắn ↗"}</button>
+              <div className="chat-box">
+                <div className="chat-thread" role="log" aria-live="polite" aria-label="Lịch sử trò chuyện">
+                  {conversation.map((turn, index) => <div className={`chat-bubble ${turn.role}`} key={`${index}-${turn.role}`}><span>{turn.role === "assistant" ? "Trợ lý" : "Bạn"}</span>{turn.imageUrl && <img className="chat-image" src={turn.imageUrl} alt="Ảnh đoạn chat với khách" />}{turn.role === "user" && turn.fileName && <div className="chat-file-attachment"><span>CSV</span><b>{turn.fileName}</b></div>}<p>{turn.content}</p>{turn.csvPreview && <div className="csv-preview-wrap"><table className="csv-preview"><thead><tr><th>Món hàng</th><th>Lãi/món Shopee</th><th>Lãi/món TikTok</th><th>Nên bán ở</th></tr></thead><tbody>{turn.csvPreview.map((row, rowIndex) => <tr key={`${row.name}-${rowIndex}`}><td>{row.name}</td><td>{currency(row.shopeeProfit)}</td><td>{currency(row.tiktokProfit)}</td><td>{row.best}</td></tr>)}</tbody></table></div>}{turn.csvContent && <button className="button button-outline csv-download-button" type="button" onClick={() => downloadCsv(turn.csvContent!, turn.fileName || "loi-nhuan.csv")}>Tải CSV kết quả ↓</button>}{turn.dashboardLink && <Link className="button button-primary csv-download-button" href="/phan-tich">Mở dashboard phân tích →</Link>}</div>)}
+                  {isWorking && <div className="chat-typing" role="status"><span className="typing-dots">•••</span> Đang đọc thông tin và tính toán...</div>}
+                </div>
+                <div className="chat-compose">
+                  {chatImage && <div className="attachment-preview"><img src={chatImage.dataUrl} alt="Ảnh sắp gửi" /><span>Ảnh chat đã sẵn sàng</span><button type="button" onClick={() => setChatImage(null)} aria-label="Bỏ ảnh">×</button></div>}
+                  {chatCsvFile && <div className="csv-attachment-preview"><span className="csv-file-icon">CSV</span><b>{chatCsvFile.name}</b><small>{(chatCsvFile.size / 1024).toFixed(0)} KB</small><button type="button" onClick={() => setChatCsvFile(null)} aria-label="Bỏ file CSV">×</button></div>}
+                  <div className="composer-row">
+                    <input ref={imageInputRef} className="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void handleImageUpload(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+                    <input ref={csvInputRef} className="hidden-file-input" type="file" accept=".csv,text/csv" onChange={(event) => { handleCsvFileSelect(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+                    <div className="attach-menu" ref={attachMenuRef}>
+                      <button className="composer-icon" type="button" aria-label="Đính kèm ảnh chat hoặc file CSV" aria-haspopup="menu" aria-expanded={attachMenuOpen} onClick={() => setAttachMenuOpen((open) => !open)}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                      </button>
+                      {attachMenuOpen && (
+                        <div className="attach-popover" role="menu">
+                          <button type="button" role="menuitem" disabled={Boolean(chatCsvFile)} onClick={() => { setAttachMenuOpen(false); imageInputRef.current?.click(); }}>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m21 16-5-5-8 8" /></svg>
+                            <span><b>Ảnh đoạn chat</b><small>Ảnh chụp tin nhắn với khách</small></span>
+                          </button>
+                          <button type="button" role="menuitem" disabled={Boolean(chatImage)} onClick={() => { setAttachMenuOpen(false); csvInputRef.current?.click(); }}>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg>
+                            <span><b>File CSV bảng hàng</b><small>Tính lãi nhiều món cùng lúc</small></span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <textarea
+                      className="ask-input"
+                      value={ask}
+                      onChange={(event) => setAsk(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendChatMessage(); } }}
+                      placeholder="Ví dụ: bán áo khoác 300k trên Shopee, vốn 150k"
+                      aria-label="Tin nhắn gửi trợ lý"
+                      maxLength={3000}
+                      rows={1}
+                    />
+                    <button className="composer-send" type="button" onClick={sendChatMessage} disabled={isWorking || (!ask.trim() && !chatImage && !chatCsvFile)} aria-label={chatCsvFile ? "Gửi file và phân tích" : "Gửi tin nhắn"} title={chatCsvFile ? "Gửi file và phân tích" : "Gửi tin nhắn"}>
+                      {isWorking
+                        ? <span className="composer-spinner" aria-hidden="true" />
+                        : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>}
+                    </button>
+                  </div>
                 </div>
               </div>
-              <p className="chat-hint">Đính kèm ảnh chat hoặc file CSV; khi gửi CSV, trợ lý sẽ tính lãi, xuất file kết quả và gợi ý kế hoạch bán.</p>
-              <div className="example-list">
-                <button type="button" onClick={() => applyExample("shopee")}>Áo khoác trên Shopee <span>↗</span></button>
-                <button type="button" onClick={() => applyExample("tiktok")}>Son môi trên TikTok <span>↗</span></button>
-                <button type="button" onClick={() => applyExample("facebook")}>Khách trả giá <span>↗</span></button>
-              </div>
-              <div className="assistant-actions">
-                <span className={`inline-status ${statusTone}`} role="status">{statusText || (aiAvailable ? "AI sẽ gợi ý, bạn luôn được quyền sửa." : "Chưa cần API key — hãy nhập thông số bên dưới.")}</span>
-              </div>
-              <div className="agent-steps" aria-label="Quy trình xử lý">
-                <span className={aiAvailable ? "step-done" : "step-active"}><i>1</i> Hiểu đơn hàng</span>
-                <b>→</b><span><i>2</i> Tính bằng công thức</span>
-                <b>→</b><span><i>3</i> Soạn câu trả lời</span>
-              </div>
+              {statusText && <p className={`inline-status ${statusTone}`} role="status">{statusText}</p>}
             </section>
 
             <section className="card inputs-card">
-              <div className="section-heading">
-                <span className="section-number">03</span>
-                <div>
-                  <h2>{isMarketplace ? "Sản phẩm niêm yết" : "Thông tin đơn hàng"}</h2>
-                  <p>{isMarketplace ? "Tính cho từng món. Sửa thông số nào, kết quả cập nhật ngay." : "Sửa thông số nào, kết quả cập nhật ngay."}</p>
-                </div>
-              </div>
+              <h2 className="card-title">{isMarketplace ? "Sản phẩm niêm yết" : "Thông tin đơn hàng"}</h2>
 
               <div className="input-grid">
                 <label className={isMissing("productName") ? "field field-missing" : "field"}>
-                  <span className="field-label">Tên sản phẩm <span className="optional">không bắt buộc</span></span>
+                  <span className="field-label">Tên sản phẩm</span>
                   <input className="text-control" value={productName} onChange={(event) => { setProductName(event.target.value); setMissingFields((current) => current.filter((field) => field !== "productName")); setDraftOverride(null); }} placeholder="Ví dụ: Áo khoác nữ" />
                   {isMissing("productName") && <span className="missing-note">Nhập tên sản phẩm để tìm đúng phí sàn.</span>}
                 </label>
                 <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
-                <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" hint="Gồm giá nhập và đóng gói." missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
+                <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
                 {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
-                {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" hint="Mức giảm trên mỗi sản phẩm." onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
-                {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" hint="Để trống hoặc nhập 0 nếu chưa có giá trả." onChange={(customerOffer) => updateParams({ customerOffer })} />}
+                {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
+                {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
 
               {params.platform !== "facebook" && (
                 <div className="category-block">
-                  <div className="category-head"><span className="field-label">Ngành hàng</span><span className="category-note">Áp phí theo bảng bạn chọn</span></div>
+                  <span className="field-label">Ngành hàng</span>
                   <div className={isMissing("category") ? "category-chips group-missing" : "category-chips"}>
-                    {(Object.keys(categoryLabels) as Category[]).map((category) => (
+                    {CATEGORY_CHIPS.map((category) => (
                       <button key={category} type="button" className={params.category === category ? "category-chip selected" : "category-chip"} onClick={() => changeCategory(category)}>{categoryLabels[category]}</button>
                     ))}
                   </div>
@@ -1034,6 +986,9 @@ export default function Calculator({ feeCatalog }: Props) {
                 </div>
               </div>
 
+            </section>
+
+            <section className="card fees-card">
               <details className="advanced-settings">
                 <summary><span className="settings-icon">＋</span><span><b>Phí và chi phí khác</b><small>Điều chỉnh mức phí thanh toán, ship, quảng cáo và dịch vụ.</small></span><span className="summary-chevron">⌄</span></summary>
                 <div className="advanced-grid">
@@ -1066,82 +1021,89 @@ export default function Calculator({ feeCatalog }: Props) {
               </details>
 
               {params.platform === "facebook" && result && <PaymentComparison params={params} result={result} productName={productName} />}
-
-              <div className="calculate-row">
-                <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
-                  {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
-                </button>
-                {!isMarketplace && (
-                  <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !shownResult}>
-                    {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
-                  </button>
-                )}
-                <span className="calculate-hint">
-                  {isMarketplace
-                    ? <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Nhiều sản phẩm cùng lúc: dùng <Link href="/phan-tich">Phân tích bảng hàng</Link>.</>
-                    : <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Đơn đã lưu xem ở <Link href="/don-da-chot">Đơn đã chốt</Link>.</>}
-                </span>
-                {orderSaveNote && <span className={`order-save-note order-save-${orderSaveNote.tone}`} role="status">{orderSaveNote.text}</span>}
-              </div>
             </section>
+
+            <div className="calculate-row">
+              <button className="button button-dark" type="button" onClick={calculateOnServer} disabled={isWorking || !result}>
+                {isWorking ? "Đang xử lý..." : "Tính lại bằng công thức"}<span>↗</span>
+              </button>
+              {!isMarketplace && (
+                <button className="button button-outline" type="button" onClick={() => void saveClosedOrder()} disabled={isWorking || isSavingOrder || !shownResult}>
+                  {isSavingOrder ? "Đang lưu..." : "Lưu đơn đã chốt"}
+                </button>
+              )}
+              <span className="calculate-hint">
+                {isMarketplace
+                  ? <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Nhiều sản phẩm cùng lúc: dùng <Link href="/phan-tich">Phân tích bảng hàng</Link>.</>
+                  : <>Kết quả tự cập nhật khi bạn sửa dữ liệu. Đơn đã lưu xem ở <Link href="/don-da-chot">Đơn đã chốt</Link>.</>}
+              </span>
+              {orderSaveNote && <span className={`order-save-note order-save-${orderSaveNote.tone}`} role="status">{orderSaveNote.text}</span>}
+            </div>
           </div>
 
           <aside className="right-column" id="ketqua">
-            <section className="result-card">
-              <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}</div>
-              {shownResult && result ? (
-                <>
-                  <p className="result-caption">{isMarketplace ? "Lãi ròng mỗi món" : "Lãi ròng mỗi sản phẩm"}</p>
-                  <details className="explain-number">
-                    <summary><h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2><span className="explain-hint"><span className="hint-default">⌄ Xem cách tính</span><span className="hint-hover">↗ Bấm để xem công thức</span></span></summary>
-                    <div className="formula-panel"><b>Lãi ròng / sản phẩm = (Doanh thu − tất cả khoản trừ) ÷ số lượng</b><code>({currency(result.revenue)} − {currency(result.totalDeductions)}) ÷ {params.quantity} = {currency(result.unitProfit)}</code><p>Doanh thu {currency(result.revenue)} trừ giá vốn, phí sàn, phí thanh toán, quảng cáo, vận chuyển và thuế bên dưới.</p></div>
-                  </details>
-                  <div className="result-context">{!isMarketplace && <><details className="inline-explain"><summary>Tổng đơn {currency(Math.round(result.totalProfit))}</summary><div className="formula-panel"><b>Lãi mỗi sản phẩm × số lượng</b><code>{currency(result.unitProfit)} × {params.quantity} = {currency(result.totalProfit)}</code></div></details><span>·</span></>}<details className="inline-explain"><summary>Biên lãi {formatPercent(result.margin)}</summary><div className="formula-panel"><b>Lãi ròng toàn đơn ÷ doanh thu</b><code>{currency(result.totalProfit)} ÷ {currency(result.revenue)} = {formatPercent(result.margin)}</code><p>Tỷ lệ này tính trên doanh thu sau khuyến mãi.</p></div></details></div>
-                  {isMarketplace && <p className="unit-note">Tính cho đơn 1 món, trường hợp phí cao nhất. Khách mua nhiều món trong một đơn thì phí mỗi đơn chia đều, lãi mỗi món cao hơn.</p>}
-                  <div className="profit-bar" aria-label="Phân bổ doanh thu">
-                    <span className="bar-cost" style={{ width: `${revenueWidth}%` }} />
-                    <span className="bar-fees" style={{ width: `${deductionsWidth}%` }} />
-                    <span className="bar-profit" style={{ width: `${profitWidth}%` }} />
-                  </div>
-                  <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
-                  <div className="result-metrics">
-                    <details className="metric-explain"><summary><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi = 0 để tìm giá bán</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo %))</code><p>Giá niêm yết làm tròn lên đến đồng; phí voucher Xtra có trần 50.000đ/sản phẩm.</p></div></details>
-                    <details className="metric-explain"><summary><span>{isMarketplace ? "Giá nên niêm yết" : "Giá đạt lãi mục tiêu"}</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
-                  </div>
-                  <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
-                  <details className="breakdown" open>
-                    <summary><span>Chi tiết khoản trừ</span><b>{currency(result.totalDeductions)}</b><i>⌄</i></summary>
-                    <div className="breakdown-list">
-                      {result.deductions.map((deduction) => <details className="deduction-explain" key={deduction.label}><summary><span>{deduction.label}</span><b>{deduction.amount > 0 ? `− ${currency(deduction.amount)}` : currency(0)}</b><i>ⓘ</i></summary><p>{deductionFormula(deduction.label, params, result)}</p></details>)}
-                      <div className="breakdown-total"><span>Doanh thu sau khuyến mãi</span><b>{currency(result.revenue)}</b></div>
+            <button className="result-rail" type="button" onClick={() => setResultCollapsed(false)} aria-expanded={false} aria-controls="ketqua-noidung" title="Mở kết quả">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+              <span>Kết quả</span>
+              {shownResult && result && <b className={result.unitProfit < 0 ? "loss" : undefined}>{currency(Math.round(result.unitProfit))}</b>}
+            </button>
+            <div className="right-content" id="ketqua-noidung">
+              <section className="result-card">
+                <div className="result-topline"><span className="result-kicker">KẾT QUẢ ƯỚC TÍNH</span>{shownResult && <span className={`profit-status ${shownResult.totalProfit >= 0 ? "positive" : "negative"}`}>{shownResult.totalProfit >= 0 ? "ĐANG CÓ LÃI" : "ĐANG LỖ"}</span>}<button className="collapse-button" type="button" onClick={() => setResultCollapsed(true)} aria-expanded={true} aria-controls="ketqua-noidung" aria-label="Thu gọn cột kết quả" title="Thu gọn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button></div>
+                {shownResult && result ? (
+                  <>
+                    <p className="result-caption">{isMarketplace ? "Lãi ròng mỗi món" : "Lãi ròng mỗi sản phẩm"}</p>
+                    <details className="explain-number">
+                      <summary><h2 className={result.unitProfit < 0 ? "profit-number loss" : "profit-number"}>{currency(Math.round(result.unitProfit))}</h2><span className="explain-hint"><span className="hint-default">⌄ Xem cách tính</span><span className="hint-hover">↗ Bấm để xem công thức</span></span></summary>
+                      <div className="formula-panel"><b>Lãi ròng / sản phẩm = (Doanh thu − tất cả khoản trừ) ÷ số lượng</b><code>({currency(result.revenue)} − {currency(result.totalDeductions)}) ÷ {params.quantity} = {currency(result.unitProfit)}</code><p>Doanh thu {currency(result.revenue)} trừ giá vốn, phí sàn, phí thanh toán, quảng cáo, vận chuyển và thuế bên dưới.</p></div>
+                    </details>
+                    <div className="result-context">{!isMarketplace && <><details className="inline-explain"><summary>Tổng đơn {currency(Math.round(result.totalProfit))}</summary><div className="formula-panel"><b>Lãi mỗi sản phẩm × số lượng</b><code>{currency(result.unitProfit)} × {params.quantity} = {currency(result.totalProfit)}</code></div></details><span>·</span></>}<details className="inline-explain"><summary>Biên lãi {formatPercent(result.margin)}</summary><div className="formula-panel"><b>Lãi ròng toàn đơn ÷ doanh thu</b><code>{currency(result.totalProfit)} ÷ {currency(result.revenue)} = {formatPercent(result.margin)}</code><p>Tỷ lệ này tính trên doanh thu sau khuyến mãi.</p></div></details></div>
+                    {isMarketplace && <p className="unit-note">Tính cho đơn 1 món, trường hợp phí cao nhất. Khách mua nhiều món trong một đơn thì phí mỗi đơn chia đều, lãi mỗi món cao hơn.</p>}
+                    <div className="profit-bar" aria-label="Phân bổ doanh thu">
+                      <span className="bar-cost" style={{ width: `${revenueWidth}%` }} />
+                      <span className="bar-fees" style={{ width: `${deductionsWidth}%` }} />
+                      <span className="bar-profit" style={{ width: `${profitWidth}%` }} />
                     </div>
-                  </details>
-                </>
-              ) : (
-                missingPrice ? (
-                  <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>Tin nhắn chưa có {missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.</p></div>
-                ) : needsFeeInput ? (
-                  <div className="invalid-result"><span>!</span><b>Nhập phí sàn để tính lãi</b><p>Ngành này chưa có trong bảng phí. Nhập tỉ lệ ở ô “Phí sàn của sản phẩm này” (thường 12–17%), app mới báo lãi.</p></div>
+                    <div className="bar-legend"><span><i className="dot-cost" />Giá vốn</span><span><i className="dot-fees" />Phí & thuế</span><span><i className="dot-profit" />Lãi ròng</span></div>
+                    <div className="result-metrics">
+                      <details className="metric-explain"><summary><span>Giá hòa vốn</span><b>{currency(result.breakEvenPrice)}</b><small>{params.platform === "facebook" ? "giá bán thấp nhất để không lỗ" : "giá niêm yết / sản phẩm"}</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi = 0 để tìm giá bán</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo %))</code><p>Giá niêm yết làm tròn lên đến đồng; phí voucher Xtra có trần 50.000đ/sản phẩm.</p></div></details>
+                      <details className="metric-explain"><summary><span>{isMarketplace ? "Giá nên niêm yết" : "Giá đạt lãi mục tiêu"}</span><b>{currency(result.targetPrice)}</b><small>{formatPercent(params.targetMargin)} biên lãi</small><i>⌄ Xem công thức</i></summary><div className="formula-panel"><b>Giải phương trình lãi / doanh thu = {formatPercent(params.targetMargin)}</b><code>(giá vốn × số lượng + phí cố định) ÷ (số lượng × (1 − tổng phí theo % − {formatPercent(params.targetMargin)}))</code><p>Cộng lại voucher shop chịu và làm tròn giá lên. Phí cố định gồm phí đơn, ship shop chịu, COD và quảng cáo cố định.</p></div></details>
+                    </div>
+                    <div className="result-note"><span>✦</span><p>{facebookPriceAdvice ?? (result.unitProfit >= 0 ? `Ở mức giá hiện tại, mỗi sản phẩm đóng góp khoảng ${currency(Math.round(result.unitProfit))} vào lãi ròng.` : `Mỗi sản phẩm đang âm khoảng ${currency(Math.abs(Math.round(result.unitProfit)))}. Xem lại giá bán hoặc chi phí.`)}</p></div>
+                    <details className="breakdown" open>
+                      <summary><span>Chi tiết khoản trừ</span><b>{currency(result.totalDeductions)}</b><i>⌄</i></summary>
+                      <div className="breakdown-list">
+                        {result.deductions.map((deduction) => <details className="deduction-explain" key={deduction.label}><summary><span>{deduction.label}</span><b>{deduction.amount > 0 ? `− ${currency(deduction.amount)}` : currency(0)}</b><i>ⓘ</i></summary><p>{deductionFormula(deduction.label, params, result)}</p></details>)}
+                        <div className="breakdown-total"><span>Doanh thu sau khuyến mãi</span><b>{currency(result.revenue)}</b></div>
+                      </div>
+                    </details>
+                  </>
                 ) : (
-                  <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
-                )
-              )}
-            </section>
+                  missingPrice ? (
+                    <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>Tin nhắn chưa có {missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.</p></div>
+                  ) : needsFeeInput ? (
+                    <div className="invalid-result"><span>!</span><b>Nhập phí sàn để tính lãi</b><p>Ngành này chưa có trong bảng phí. Nhập tỉ lệ ở ô “Phí sàn của sản phẩm này” (thường 12–17%), app mới báo lãi.</p></div>
+                  ) : (
+                    <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
+                  )
+                )}
+              </section>
 
-            {!isMarketplace && <section className="message-card">
-              <div className="message-heading"><div><span className="result-kicker">TRẢ LỜI KHÁCH HÀNG</span><h2>Tin nhắn gợi ý</h2></div><span className="message-spark">✳</span></div>
-              <p className="message-intro">Dùng mẫu tự động hoặc nhờ AI viết lại lời cho tự nhiên hơn.</p>
-              <textarea className="message-editor" value={messageValue} onChange={(event) => setDraftOverride(event.target.value)} aria-label="Tin nhắn gợi ý có thể chỉnh sửa" />
-              <div className="message-actions">
-                <button className="button button-primary" type="button" onClick={copyMessage}>{copied ? "Đã chép ✓" : "Chép tin nhắn"}</button>
-                <button className="button button-outline" type="button" onClick={writeMessage} disabled={isWorking}>{aiAvailable ? "✦ Nhờ AI viết" : "✦ Tạo tin mẫu"}</button>
+              {!isMarketplace && <section className="message-card">
+                <div className="message-heading"><div><span className="result-kicker">TRẢ LỜI KHÁCH HÀNG</span><h2>Tin nhắn gợi ý</h2></div><span className="message-spark">✳</span></div>
+                <p className="message-intro">Dùng mẫu tự động hoặc nhờ AI viết lại lời cho tự nhiên hơn.</p>
+                <textarea className="message-editor" value={messageValue} onChange={(event) => setDraftOverride(event.target.value)} aria-label="Tin nhắn gợi ý có thể chỉnh sửa" />
+                <div className="message-actions">
+                  <button className="button button-primary" type="button" onClick={copyMessage}>{copied ? "Đã chép ✓" : "Chép tin nhắn"}</button>
+                  <button className="button button-outline" type="button" onClick={writeMessage} disabled={isWorking}>{aiAvailable ? "✦ Nhờ AI viết" : "✦ Tạo tin mẫu"}</button>
+                </div>
+                <p className="message-safety">{aiAvailable ? "AI chỉ viết lời. Mọi con số vẫn lấy từ công thức." : "Tin mẫu chạy hoàn toàn cục bộ, không cần API key."}</p>
+              </section>}
+
+              <div className="source-card">
+                <span className="source-icon">i</span>
+                <p><b>Kiểm tra phí trước khi chốt.</b> Danh mục đang dùng biểu phí shop thường từ tài liệu nguồn: Shopee hiệu lực 23/05/2026, TikTok Shop hiệu lực 03/07/2026. TikTok Mall có bảng riêng. Chính sách có thể thay đổi; hãy mở nguồn hoặc nhập phí thực tế của shop.</p>
               </div>
-              <p className="message-safety">{aiAvailable ? "AI chỉ viết lời. Mọi con số vẫn lấy từ công thức." : "Tin mẫu chạy hoàn toàn cục bộ, không cần API key."}</p>
-            </section>}
-
-            <div className="source-card">
-              <span className="source-icon">i</span>
-              <p><b>Kiểm tra phí trước khi chốt.</b> Danh mục đang dùng biểu phí shop thường từ tài liệu nguồn: Shopee hiệu lực 23/05/2026, TikTok Shop hiệu lực 03/07/2026. TikTok Mall có bảng riêng. Chính sách có thể thay đổi; hãy mở nguồn hoặc nhập phí thực tế của shop.</p>
             </div>
           </aside>
         </div>
@@ -1151,7 +1113,7 @@ export default function Calculator({ feeCatalog }: Props) {
           <span>Không tư vấn thuế. Mọi mức phí và giả định đều có thể chỉnh sửa.</span>
         </footer>
       </main>
-    </div>
+    </AppFrame>
   );
 }
 

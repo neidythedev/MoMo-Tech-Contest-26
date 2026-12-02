@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import AppFrame from "../app-frame";
 import { useEffect, useState, type FormEvent } from "react";
 import type { FeeAnnouncementSearch } from "@/lib/agents/fee-announcements";
 import type { CatalogPlatform } from "@/lib/fees/catalog";
@@ -156,14 +156,7 @@ export default function ReviewView() {
     });
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="Về trang tính lãi">
-          <span className="brand-mark" aria-hidden="true">₫</span>
-          <span className="brand-name">tính lãi <b>thật</b></span>
-        </Link>
-        <Link className="review-back" href="/">← Về máy tính lãi</Link>
-      </header>
+    <AppFrame>
 
       <main className="page-wrap">
         <div className="hero-copy">
@@ -322,6 +315,6 @@ export default function ReviewView() {
           </>
         )}
       </main>
-    </div>
+    </AppFrame>
   );
 }
