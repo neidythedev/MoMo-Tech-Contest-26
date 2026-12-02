@@ -1,5 +1,5 @@
 import "server-only";
-import { checkFeeSource, downloadFeeFile } from "@/lib/agents/fee-update";
+import { checkFeeSource, checkUploadedFeeFile, downloadFeeFile } from "@/lib/agents/fee-update";
 import { getDatabase, type Sql } from "@/lib/db/neon";
 import { DatabaseNotConfiguredError } from "@/lib/errors";
 import type { CatalogPlatform } from "@/lib/fees/catalog";
@@ -52,4 +52,24 @@ export async function runFeeCheck(platform: CatalogPlatform, url?: string): Prom
   }
   target ??= (await store.getSource(platform))?.url ?? SHOPEE_FEE_PDF_URL;
   return checkFeeSource(platform, target, { store, download: downloadFeeFile, readTable: READERS[platform] });
+}
+
+/** Trang chính thức ghi làm nguồn cho file tải lên (file tải lên không có link riêng). */
+const OFFICIAL_FEE_PAGES: Record<CatalogPlatform, string> = {
+  shopee: "https://banhang.shopee.vn/edu",
+  tiktok: TIKTOK_FEE_PAGE_URL,
+};
+
+/** Kiểm tra file PDF biểu phí người duyệt tải lên, qua cùng các lớp kiểm tra như file tải từ link. */
+export async function runUploadedFeeCheck(
+  platform: CatalogPlatform,
+  fileName: string,
+  bytes: Uint8Array,
+): Promise<FeeCheckReport> {
+  const store = createFeeUpdateStore(requireDatabase());
+  return checkUploadedFeeFile(
+    platform,
+    { fileName, bytes, sourcePage: OFFICIAL_FEE_PAGES[platform] },
+    { store, readTable: READERS[platform] },
+  );
 }

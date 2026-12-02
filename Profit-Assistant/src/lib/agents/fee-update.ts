@@ -1,7 +1,8 @@
 /**
  * Agent cập nhật phí (Shopee và TikTok Shop, phí của shop thường).
  *
- * 1. Tải file PDF biểu phí từ link (link đang dùng, link tìm được trên trang chính thức, hoặc link người duyệt dán vào).
+ * 1. Tải file PDF biểu phí từ link (link đang dùng, link tìm được trên trang chính thức, hoặc link người duyệt dán vào),
+ *    hoặc nhận file PDF người duyệt tải lên.
  * 2. So dấu vân tay (SHA-256) với file đang dùng: giống thì dừng, không đọc lại.
  * 3. Đọc bảng phí trong PDF và chạy 5 lớp kiểm tra (fees/updates/checks.ts).
  * 4. So với bảng phí đang dùng; có thay đổi thì lưu thành đề xuất chờ người duyệt.
@@ -30,6 +31,14 @@ export interface FeeUpdateDeps {
   readTable: (bytes: Uint8Array) => Promise<PdfFeeTable>;
 }
 
+/** File PDF biểu phí người duyệt tải lên khi không lấy được link (ví dụ trang sàn chặn đọc bằng code). */
+export interface UploadedFeeFile {
+  fileName: string;
+  bytes: Uint8Array;
+  /** Trang chính thức của sàn, ghi làm nguồn vì file tải lên không có link riêng. */
+  sourcePage: string;
+}
+
 export async function checkFeeSource(
   platform: CatalogPlatform,
   url: string,
@@ -40,13 +49,26 @@ export async function checkFeeSource(
   return report;
 }
 
-async function runChecks(
+/** Như checkFeeSource nhưng với file tải lên: lớp 1 ghi nhận file của người duyệt thay cho kiểm tra tên miền. */
+export async function checkUploadedFeeFile(
   platform: CatalogPlatform,
-  url: string,
-  { store, download, readTable }: FeeUpdateDeps,
+  upload: UploadedFeeFile,
+  deps: Pick<FeeUpdateDeps, "store" | "readTable">,
 ): Promise<FeeCheckReport> {
-  const checks: CheckResult[] = [];
-  const finish = (status: FeeCheckStatus, message: string, changeCount = 0): FeeCheckReport => ({
+  const checks: CheckResult[] = [
+    {
+      label: "Nguồn file",
+      passed: true,
+      detail: `File người duyệt tải lên: ${upload.fileName} (${Math.round(upload.bytes.length / 1024)} KB).`,
+    },
+  ];
+  const report = await checkFile(platform, upload.sourcePage, upload.bytes, checks, deps, upload.fileName);
+  await deps.store.recordCheck(report);
+  return report;
+}
+
+function reporter(platform: CatalogPlatform, url: string, checks: CheckResult[]) {
+  return (status: FeeCheckStatus, message: string, changeCount = 0): FeeCheckReport => ({
     platform,
     url,
     status,
@@ -54,8 +76,15 @@ async function runChecks(
     checks,
     changeCount,
   });
+}
 
-  checks.push(checkHost(url, platform));
+async function runChecks(
+  platform: CatalogPlatform,
+  url: string,
+  { store, download, readTable }: FeeUpdateDeps,
+): Promise<FeeCheckReport> {
+  const checks: CheckResult[] = [checkHost(url, platform)];
+  const finish = reporter(platform, url, checks);
   if (!checks[0].passed) return finish("failed_checks", "Link không thuộc tên miền chính thức của sàn.");
 
   let bytes: Uint8Array;
@@ -64,9 +93,22 @@ async function runChecks(
   } catch (error) {
     return finish("error", `Không tải được file: ${error instanceof Error ? error.message : String(error)}`);
   }
+  return checkFile(platform, url, bytes, checks, { store, readTable });
+}
 
-  checks.push(checkIsPdf(bytes));
-  if (!checks[1].passed) return finish("failed_checks", "Link không trỏ tới file PDF.");
+/** Lớp 2–5: đúng PDF, đọc được bảng, đúng đối tượng và ngày, trùng ngành; rồi so với bảng đang dùng. */
+async function checkFile(
+  platform: CatalogPlatform,
+  url: string,
+  bytes: Uint8Array,
+  checks: CheckResult[],
+  { store, readTable }: Pick<FeeUpdateDeps, "store" | "readTable">,
+  uploadedName?: string,
+): Promise<FeeCheckReport> {
+  const finish = reporter(platform, url, checks);
+  const pdfCheck = checkIsPdf(bytes);
+  checks.push(pdfCheck);
+  if (!pdfCheck.passed) return finish("failed_checks", uploadedName ? "File tải lên không phải PDF." : "Link không trỏ tới file PDF.");
 
   const contentHash = createHash("sha256").update(bytes).digest("hex");
   const currentSource = await store.getSource(platform);
@@ -102,7 +144,8 @@ async function runChecks(
     return finish("failed_checks", `Không qua ${failed.length}/5 lớp kiểm tra, không tạo đề xuất.`);
   }
 
-  const source = { platform, url, contentHash, title: table.title, effectiveFrom: table.effectiveFrom };
+  const title = uploadedName ? `${table.title} (file tải lên: ${uploadedName})` : table.title;
+  const source = { platform, url, contentHash, title, effectiveFrom: table.effectiveFrom };
   const changes = diffFeeRows(catalog, table.rows);
   if (changes.length === 0) {
     await store.saveSource(source);

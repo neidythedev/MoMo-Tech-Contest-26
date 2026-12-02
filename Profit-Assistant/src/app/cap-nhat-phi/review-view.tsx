@@ -27,7 +27,8 @@ const KIND_LABELS: Record<PendingFeeChange["kind"], string> = {
   removed: "Không còn trong bảng mới",
 };
 
-const TOKEN_KEY = "fee-admin-token";
+/** Bản cũ lưu mật khẩu admin vào sessionStorage; giờ không lưu nữa, chỉ xoá cái còn sót. */
+const LEGACY_TOKEN_KEY = "fee-admin-token";
 
 const PLATFORM_LABELS: Record<CatalogPlatform, string> = { shopee: "Shopee", tiktok: "TikTok Shop" };
 
@@ -48,11 +49,15 @@ export default function ReviewView() {
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [report, setReport] = useState<FeeCheckReport | null>(null);
   const [search, setSearch] = useState<FeeAnnouncementSearch | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const canAct = !busy && token.trim() !== "";
+
+  useEffect(() => sessionStorage.removeItem(LEGACY_TOKEN_KEY), []);
 
   useEffect(() => {
     let active = true;
@@ -69,22 +74,27 @@ export default function ReviewView() {
     setSelected(new Set());
   }
 
-  /** Gọi API cần quyền admin; lỗi thì hiện lời nhắn, không làm sập trang. */
+  /**
+   * Gọi API cần quyền admin; lỗi thì hiện lời nhắn, không làm sập trang.
+   * Mật khẩu chỉ nằm trong ô nhập, không lưu lại: tải lại trang là phải nhập lại.
+   */
   async function adminCall<T>(path: string, body: unknown, busyText: string): Promise<T | null> {
-    // Mật khẩu đã nhập trong phiên này được nhớ đến khi đóng tab.
-    const adminToken = token || sessionStorage.getItem(TOKEN_KEY) || "";
+    const adminToken = token.trim();
     if (!adminToken) {
       setMessage("Nhập mật khẩu admin trước.");
       return null;
     }
-    sessionStorage.setItem(TOKEN_KEY, adminToken);
+    const isForm = body instanceof FormData;
     setBusy(true);
     setMessage(busyText);
     try {
       const response = await fetch(path, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify(body),
+        headers: {
+          ...(isForm ? {} : { "Content-Type": "application/json" }),
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: isForm ? body : JSON.stringify(body),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Yêu cầu không thành công.");
@@ -103,6 +113,23 @@ export default function ReviewView() {
       "/api/fees/updates/check",
       { platform, url },
       "Agent đang tải và đọc file biểu phí (có thể mất vài chục giây)...",
+    );
+    if (result) {
+      setReport(result);
+      await refresh();
+    }
+  }
+
+  async function onSubmitFile(event: FormEvent) {
+    event.preventDefault();
+    if (!pdfFile) return;
+    const form = new FormData();
+    form.append("platform", platform);
+    form.append("file", pdfFile);
+    const result = await adminCall<FeeCheckReport>(
+      "/api/fees/updates/upload",
+      form,
+      "Agent đang đọc file PDF vừa tải lên (có thể mất vài chục giây)...",
     );
     if (result) {
       setReport(result);
@@ -138,6 +165,7 @@ export default function ReviewView() {
     setReport(null);
     setSearch(null);
     setSelected(new Set());
+    setPdfFile(null);
     setMessage("");
   }
 
@@ -193,21 +221,28 @@ export default function ReviewView() {
               {status.source ? (
                 <p>
                   <b>{status.source.title}</b> · áp dụng từ {status.source.effectiveFrom} ·{" "}
-                  <a href={status.source.url} target="_blank" rel="noreferrer">mở file PDF</a>
+                  <a href={status.source.url} target="_blank" rel="noreferrer">mở nguồn</a>
                 </p>
               ) : (
                 <p className="review-muted">Chưa ghi nhận file nguồn.</p>
               )}
               <label className="field review-token">
                 <span className="field-label">Mật khẩu admin (để kiểm tra và duyệt)</span>
-                <input className="text-control" type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
+                <input
+                  className="text-control"
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder="Nhập mật khẩu để mở các nút bên dưới"
+                />
               </label>
               <div className="review-actions">
-                <button className="button button-primary" type="button" disabled={busy} onClick={() => void runCheck()}>
+                <button className="button button-primary" type="button" disabled={!canAct} onClick={() => void runCheck()}>
                   {platform === "tiktok" ? "Tìm file biểu phí mới nhất trên TikTok" : "Kiểm tra lại file đang dùng"}
                 </button>
                 {platform === "shopee" && (
-                  <button className="button button-outline" type="button" disabled={busy} onClick={() => void findAnnouncements()}>
+                  <button className="button button-outline" type="button" disabled={!canAct} onClick={() => void findAnnouncements()}>
                     ✦ Tìm thông báo phí mới (Gemini)
                   </button>
                 )}
@@ -220,10 +255,23 @@ export default function ReviewView() {
                   onChange={(e) => setSourceUrl(e.target.value)}
                   placeholder={`Dán link PDF biểu phí mới của ${PLATFORM_LABELS[platform]}`}
                 />
-                <button className="button button-outline" type="submit" disabled={busy || !sourceUrl.trim()}>
+                <button className="button button-outline" type="submit" disabled={!canAct || !sourceUrl.trim()}>
                   Kiểm tra link này
                 </button>
               </form>
+              <form key={platform} className="review-url" onSubmit={onSubmitFile}>
+                <input
+                  className="text-control"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  aria-label={`Tải lên file PDF biểu phí của ${PLATFORM_LABELS[platform]}`}
+                  onChange={(e) => setPdfFile(e.target.files?.[0] ?? null)}
+                />
+                <button className="button button-outline" type="submit" disabled={!canAct || !pdfFile}>
+                  Kiểm tra file này
+                </button>
+              </form>
+              <p className="review-muted">Không lấy được link thì tải file PDF biểu phí của sàn về máy rồi chọn ở đây.</p>
               {message && <p className="review-message" role="status">{message}</p>}
             </section>
 
@@ -263,13 +311,13 @@ export default function ReviewView() {
                 <h2>Đề xuất chờ duyệt ({pending.length})</h2>
                 {pending.length > 0 && (
                   <div className="review-actions">
-                    <button className="button button-primary" type="button" disabled={busy || selected.size === 0} onClick={() => void review([...selected], [])}>
+                    <button className="button button-primary" type="button" disabled={!canAct || selected.size === 0} onClick={() => void review([...selected], [])}>
                       Duyệt mục đã chọn ({selected.size})
                     </button>
-                    <button className="button button-outline" type="button" disabled={busy || selected.size === 0} onClick={() => void review([], [...selected])}>
+                    <button className="button button-outline" type="button" disabled={!canAct || selected.size === 0} onClick={() => void review([], [...selected])}>
                       Bỏ qua mục đã chọn
                     </button>
-                    <button className="button button-outline" type="button" disabled={busy} onClick={() => void review(pending.map((change) => change.id), [])}>
+                    <button className="button button-outline" type="button" disabled={!canAct} onClick={() => void review(pending.map((change) => change.id), [])}>
                       Duyệt tất cả
                     </button>
                   </div>

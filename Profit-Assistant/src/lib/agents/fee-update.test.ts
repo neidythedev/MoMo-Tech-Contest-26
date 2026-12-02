@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { bundledCatalog, type FeeCatalogRow } from "@/lib/fees/catalog";
 import { readShopeeFeePdf } from "@/lib/fees/updates/shopee-pdf";
 import type { FeeCheckReport, FeeSource, FeeUpdateStore, NewProposals } from "@/lib/fees/updates/types";
-import { checkFeeSource, type FeeUpdateDeps } from "./fee-update";
+import { checkFeeSource, checkUploadedFeeFile, type FeeUpdateDeps } from "./fee-update";
 
 const PDF_URL = "https://mms.file.susercontent.com/api/v4/11195002/mms/vn-11195002-bmlg2-mrk2735xcsg73b";
 const pdfBytes = new Uint8Array(
@@ -99,5 +99,30 @@ describe("checkFeeSource", () => {
     );
     expect(unreadable).toMatchObject({ status: "failed_checks" });
     expect(unreadable.checks.at(-1)).toMatchObject({ passed: false, detail: "không có cột ngành" });
+  });
+});
+
+describe("checkUploadedFeeFile", () => {
+  const upload = (bytes: Uint8Array) => ({ fileName: "bieu-phi.pdf", bytes, sourcePage: "https://banhang.shopee.vn/edu" });
+
+  it("file PDF tải lên lệch bảng đang dùng: qua 5 lớp, tạo đề xuất, ghi nguồn là trang chính thức", async () => {
+    const catalog = bundledCatalog.map((row) => (row.id === "sp-0577" ? { ...row, rate: 0.15 } : row));
+    const { store, state } = memoryStore(catalog);
+    const report = await checkUploadedFeeFile("shopee", upload(pdfBytes), { store, readTable: readShopeeFeePdf });
+    expect(report).toMatchObject({ status: "proposed", changeCount: 1, url: "https://banhang.shopee.vn/edu" });
+    expect(report.checks).toHaveLength(5);
+    expect(report.checks.every((check) => check.passed)).toBe(true);
+    expect(state.proposals?.source.title).toContain("(file tải lên: bieu-phi.pdf)");
+    expect(state.reports).toEqual([report]);
+  });
+
+  it("file tải lên không phải PDF: dừng ở lớp 2, không đề xuất", async () => {
+    const { store, state } = memoryStore();
+    const report = await checkUploadedFeeFile("shopee", upload(new TextEncoder().encode("<html></html>")), {
+      store,
+      readTable: readShopeeFeePdf,
+    });
+    expect(report).toMatchObject({ status: "failed_checks", message: "File tải lên không phải PDF." });
+    expect(state.proposals).toBeNull();
   });
 });
