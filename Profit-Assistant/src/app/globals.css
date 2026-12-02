@@ -337,13 +337,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .side-brand { display: flex; align-items: center; min-height: 36px; padding: 2px 10px; text-decoration: none; }
 .side-brand img { display: block; }
 .logo-mark, .logo-on-dark { display: none !important; }
-[data-platform="tiktok"] .logo-word.logo-on-dark { display: block !important; }
-[data-platform="tiktok"] .logo-word.logo-on-light { display: none !important; }
+[data-platform] .logo-word.logo-on-dark { display: block !important; }
+[data-platform] .logo-word.logo-on-light { display: none !important; }
 .side-toggle { display: flex; align-items: center; gap: 11px; margin-top: auto; border: 0; border-radius: 11px; padding: 10px 12px; background: transparent; color: #6b7f76; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
 .side-toggle svg { flex: 0 0 auto; }
 .side-toggle:hover { background: var(--soft); color: var(--ink); }
-[data-platform="tiktok"] .side-toggle { color: #9a9eaa; }
-[data-platform="tiktok"] .side-toggle:hover { background: #2b2d35; color: #fff; }
 /* Menu thu gọn: chỉ còn icon. */
 .app-frame { transition: grid-template-columns .2s ease, background-color .25s ease; }
 .app-frame.nav-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
@@ -351,8 +349,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .nav-collapsed .side-brand { justify-content: center; padding: 3px 0; }
 .app-frame.nav-collapsed .side-brand .logo-word { display: none !important; }
 .nav-collapsed .logo-mark.logo-on-light { display: block !important; }
-[data-platform="tiktok"].nav-collapsed .logo-mark.logo-on-light { display: none !important; }
-[data-platform="tiktok"].nav-collapsed .logo-mark.logo-on-dark { display: block !important; }
+[data-platform].nav-collapsed .logo-mark.logo-on-light { display: none !important; }
+[data-platform].nav-collapsed .logo-mark.logo-on-dark { display: block !important; }
 .nav-collapsed .side-link, .nav-collapsed .side-toggle { justify-content: center; padding: 10px; }
 .nav-collapsed .side-link span, .nav-collapsed .side-toggle span { display: none; }
 .side-nav ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -362,11 +360,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .side-link span, .side-toggle span { white-space: nowrap; }
 .side-link:hover { background: var(--soft); color: var(--ink); }
 .side-link.active { background: var(--accent-soft); color: var(--accent-strong); }
-[data-platform="tiktok"] .side-nav { border-color: #33353e; background: #1b1c22; }
-[data-platform="tiktok"] .side-brand { color: #f3f4f7; }
-[data-platform="tiktok"] .side-link { color: #b8bbc6; }
-[data-platform="tiktok"] .side-link:hover { background: #2b2d35; color: #fff; }
-[data-platform="tiktok"] .side-link.active { background: rgb(254 44 85 / 16%); color: #ff7f98; }
+/* Trang Tính lãi: menu đậm màu theo sàn, tách hẳn khỏi các thẻ trắng. */
+.app-frame[data-platform="shopee"] { --nav-bg: linear-gradient(180deg, #d9471f, #b9381a); --nav-line: #b9381a; --nav-ink: #fff; --nav-muted: #ffe3da; --nav-hover: rgb(255 255 255 / 14%); --nav-active-bg: #fff; --nav-active-ink: #c43a1c; }
+.app-frame[data-platform="facebook"] { --nav-bg: linear-gradient(180deg, #1667d9, #0f4fa8); --nav-line: #0f4fa8; --nav-ink: #fff; --nav-muted: #dce8fb; --nav-hover: rgb(255 255 255 / 14%); --nav-active-bg: #fff; --nav-active-ink: #0f5cc0; }
+.app-frame[data-platform="tiktok"] { --nav-bg: #1b1c22; --nav-line: #33353e; --nav-ink: #fff; --nav-muted: #b8bbc6; --nav-hover: #2b2d35; --nav-active-bg: rgb(254 44 85 / 16%); --nav-active-ink: #ff7f98; }
+[data-platform] .side-nav { border-color: var(--nav-line); background: var(--nav-bg); }
+[data-platform] .side-link, [data-platform] .side-toggle { color: var(--nav-muted); }
+[data-platform] .side-link:hover, [data-platform] .side-toggle:hover { background: var(--nav-hover); color: var(--nav-ink); }
+[data-platform] .side-link.active { background: var(--nav-active-bg); color: var(--nav-active-ink); }
 
 /* ===== Trang Tính lãi: thanh trên cùng + công tắc 3 sàn ===== */
 .calc-topbar { width: min(1440px, calc(100% - 40px)); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin: 0 auto; padding: 18px 0 16px; }
@@ -469,7 +470,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (max-width: 900px) {
   .app-frame { grid-template-columns: minmax(0, 1fr); }
   .side-nav { z-index: 10; height: auto; flex-direction: row; align-items: center; gap: 8px; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; }
-  [data-platform="tiktok"] .side-nav { border-color: #33353e; }
+  [data-platform] .side-nav { border-color: var(--nav-line); }
   .side-nav ul { display: flex; gap: 2px; margin-left: auto; }
   .side-link { padding: 9px; }
   .side-link span { display: none; }
