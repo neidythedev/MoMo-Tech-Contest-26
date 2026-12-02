@@ -591,7 +591,7 @@ export default function Calculator({ feeCatalog }: Props) {
       if (!response.ok) throw new Error(data.error ?? "Không đọc được tin nhắn.");
       const fields = data.fields as {
         platform?: Platform | null; category?: Category | null; unitPrice?: number | null;
-        customerOffer?: number | null; unitCost?: number | null; quantity?: number | null;
+        customerOffer?: number | null; customerOfferTotal?: number | null; unitCost?: number | null; quantity?: number | null;
         shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
         customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null;
         shippingPayer?: "shop" | "customer" | null; paymentMethod?: "cod" | "prepaid" | null;
@@ -602,6 +602,20 @@ export default function Calculator({ feeCatalog }: Props) {
       const isNewOrder = !chatOrderStartedRef.current
         || Boolean(fields.platform && fields.platform !== params.platform)
         || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
+      const orderUserText = history
+        .slice(isNewOrder ? history.length - 1 : chatOrderStartIndexRef.current)
+        .filter((turn) => turn.role === "user")
+        .map((turn) => turn.content)
+        .join("\n");
+      // Don't accept a number as unit cost unless the seller explicitly described it as cost/purchase price.
+      const hasExplicitUnitCost = /(?:giá\s*vốn|giá\s*nhập|tiền\s*nhập|nhập\s*hàng|mua\s*vào|cost)/iu.test(orderUserText);
+      const extractedUnitCost = hasExplicitUnitCost
+        ? fields.unitCost
+        : fields.unitCost != null ? 0 : null;
+      const offerQuantity = fields.quantity ?? (isNewOrder ? null : params.quantity);
+      const offerPerUnit = fields.customerOfferTotal != null
+        ? offerQuantity && offerQuantity > 0 ? Math.round(fields.customerOfferTotal / offerQuantity) : null
+        : fields.customerOffer;
       chatOrderStartedRef.current = true;
       setChatOrderStarted(true);
       if (isNewOrder) chatOrderStartIndexRef.current = history.length - 1;
@@ -644,8 +658,8 @@ export default function Calculator({ feeCatalog }: Props) {
         category: keptFee ? params.category : nextCategory,
         platformFeeRate: keptFee ? params.platformFeeRate : defaultFee.rate,
         unitPrice: fields.unitPrice ?? base.unitPrice,
-        customerOffer: fields.customerOffer ?? base.customerOffer,
-        unitCost: fields.unitCost ?? base.unitCost,
+        customerOffer: offerPerUnit ?? base.customerOffer,
+        unitCost: extractedUnitCost ?? base.unitCost,
         quantity: nextPlatform === "facebook" ? fields.quantity ?? base.quantity : 1,
         shopDiscount: fields.shopDiscount ?? base.shopDiscount,
         targetMargin: fields.targetMargin ?? base.targetMargin,
@@ -683,6 +697,9 @@ export default function Calculator({ feeCatalog }: Props) {
         };
       }
       let notes = feeNote + shippingNote(fields);
+      if (fields.customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
+        notes += ` Giá khách chốt ${currency(fields.customerOfferTotal)} cho cả ${offerQuantity} sản phẩm, tương đương ${currency(offerPerUnit ?? 0)}/sản phẩm.`;
+      }
       // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
       const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
       const missingKeys = requiredFields(nextPlatform).filter((field) => {
@@ -690,6 +707,7 @@ export default function Calculator({ feeCatalog }: Props) {
         if (field === "paymentMethod") return nextPlatform === "facebook" && !nextShipping.paymentMethod;
         if (field === "productName") return !aiName && (isNewOrder || !productName.trim());
         if (field === "category") return !fields.category && !foundCategory && stillAsking(field);
+        if (field === "unitCost") return (!hasExplicitUnitCost && fields.unitCost != null) || (extractedUnitCost == null && (isNewOrder || missingFields.includes(field)));
         return fields[field] == null && stillAsking(field);
       });
       if (nextPlatform === "facebook" && !nextShipping.shippingAmountKnown) {
@@ -1046,7 +1064,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
                 {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} emptyWhenMissing={chatOrderStarted && isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
-                {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
+                {params.platform === "facebook" && <NumericField label="Giá khách trả / sản phẩm" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
 
               {params.platform !== "facebook" && (

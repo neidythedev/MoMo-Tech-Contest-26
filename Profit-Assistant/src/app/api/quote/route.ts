@@ -13,7 +13,10 @@ const ExtractedFieldsSchema = z.object({
   platform: z.enum(["shopee", "tiktok", "facebook"]).nullable(),
   category: CategorySchema.nullable(),
   unitPrice: z.number().nonnegative().nullable(),
+  /** Negotiated price for one item. */
   customerOffer: z.number().nonnegative().nullable(),
+  /** Negotiated total for the whole order; the client divides by quantity. */
+  customerOfferTotal: z.number().nonnegative().nullable(),
   unitCost: z.number().nonnegative().nullable(),
   quantity: z.number().int().positive().nullable(),
   shopDiscount: z.number().nonnegative().nullable(),
@@ -60,6 +63,7 @@ const extractionResponseSchema = {
     },
     unitPrice: { type: "NUMBER", nullable: true },
     customerOffer: { type: "NUMBER", nullable: true },
+    customerOfferTotal: { type: "NUMBER", nullable: true },
     unitCost: { type: "NUMBER", nullable: true },
     quantity: { type: "INTEGER", nullable: true },
     shopDiscount: { type: "NUMBER", nullable: true },
@@ -81,6 +85,7 @@ const extractionResponseSchema = {
     "category",
     "unitPrice",
     "customerOffer",
+    "customerOfferTotal",
     "unitCost",
     "quantity",
     "shopDiscount",
@@ -123,7 +128,14 @@ export async function POST(request: Request): Promise<Response> {
           "Đọc tin nhắn và các ảnh hội thoại được cung cấp để trích thông số đơn hàng.",
           "Nếu người bán nói thông tin đã có trong ảnh trước, hãy kiểm tra lại các ảnh đính kèm trước khi hỏi lại. Chỉ dùng ảnh thuộc đơn hiện tại; bỏ qua ảnh của sản phẩm/đơn khác.",
           "Không tự đoán. Không có dữ liệu thì trả null. Quy đổi 150k thành 150000 đồng, 1,5 triệu thành 1500000 đồng.",
-          "Với Facebook, unitPrice là giá shop đang chào và customerOffer là giá khách trả; với sàn thì customerOffer là null.",
+          [
+            "Phân biệt đơn vị giá thật chặt chẽ; không suy ra giá vốn từ giá bán hoặc giá khách trả.",
+            "Với Facebook: unitPrice là giá shop đang chào cho MỘT sản phẩm; customerOffer là giá khách trả cho MỘT sản phẩm; customerOfferTotal là TỔNG tiền khách trả cho CẢ ĐƠN nếu hội thoại nói rõ giá tổng/cả đơn/giá sau giảm áp dụng cho số lượng đã nêu.",
+            "Nếu có số lượng và câu như '10 đôi giá 255k', 'lấy 10 đôi giảm còn 255k', 'tổng còn 255k', hãy điền customerOfferTotal=255000 và để customerOffer=null. Không nhân giá tổng với số lượng. Nếu giá 255k là giá mỗi sản phẩm thì chỉ điền customerOffer=255000.",
+            "Ví dụ: 'mỗi đôi giá 30k; lấy 10 đôi giảm 15% còn 255k' => unitPrice=30000, quantity=10, customerOfferTotal=255000, customerOffer=null.",
+            "unitCost chỉ có giá trị khi người bán nói rõ giá vốn/giá nhập/tiền nhập/mua vào; câu 'giá bên mình', 'giá bán', 'giá chào' là giá bán, tuyệt đối không phải giá vốn. Thiếu giá vốn thì null.",
+            "Với sàn thì customerOffer và customerOfferTotal là null.",
+          ].join("\n"),
           "targetMargin là tỷ lệ thập phân: 20% trả về 0.2. Nếu không nói nền tảng thì platform là null.",
           "category chọn thoi_trang, van_phong_pham, sac_dep, khac hoặc null.",
           [
