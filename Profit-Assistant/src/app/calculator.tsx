@@ -41,7 +41,7 @@ type CsvPreviewRow = { name: string; shopeeProfit: number | null; tiktokProfit: 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
 type OrderField =
   | "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity"
-  | "shippingPayer" | "paymentMethod" | "pickProvince" | "pickWard" | "province" | "ward" | "weightGrams" | "codFee";
+  | "shippingPayer" | "paymentMethod" | "pickProvince" | "pickWard" | "province" | "ward" | "weightGrams";
 
 type ShippingConversation = {
   shippingPayer: "shop" | "customer" | null;
@@ -52,7 +52,6 @@ type ShippingConversation = {
   ward: string | null;
   weightGrams: number | null;
   shippingAmountKnown: boolean;
-  codFeeKnown: boolean;
 };
 
 const emptyShippingConversation = (): ShippingConversation => ({
@@ -64,7 +63,6 @@ const emptyShippingConversation = (): ShippingConversation => ({
   ward: null,
   weightGrams: null,
   shippingAmountKnown: false,
-  codFeeKnown: false,
 });
 
 const orderFieldLabels: Record<OrderField, string> = {
@@ -81,7 +79,6 @@ const orderFieldLabels: Record<OrderField, string> = {
   province: "tỉnh/thành nơi nhận",
   ward: "phường/xã nơi nhận",
   weightGrams: "cân nặng kiện hàng (gram)",
-  codFee: "phí COD của đơn",
 };
 
 const categoryLabels: Record<Category, string> = {
@@ -608,7 +605,6 @@ export default function Calculator({ feeCatalog }: Props) {
         ward: fields.ward ?? previousShipping.ward,
         weightGrams: fields.weightGrams ?? previousShipping.weightGrams,
         shippingAmountKnown: previousShipping.shippingAmountKnown,
-        codFeeKnown: previousShipping.codFeeKnown,
       };
       const explicitShippingAmount =
         (fields.customerShipping != null || fields.shopShipping != null) &&
@@ -623,13 +619,6 @@ export default function Calculator({ feeCatalog }: Props) {
       );
       if (explicitShippingAmount) nextShipping.shippingAmountKnown = true;
       else if (addressOrWeightChanged || isNewOrder) nextShipping.shippingAmountKnown = false;
-      if (fields.paymentMethod === "cod" && previousShipping.paymentMethod !== "cod") {
-        nextShipping.codFeeKnown = fields.codFee != null;
-      } else if (fields.codFee != null || nextShipping.paymentMethod === "prepaid") {
-        nextShipping.codFeeKnown = true;
-      } else if (isNewOrder) {
-        nextShipping.codFeeKnown = false;
-      }
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
       const nextProductName = aiName || (!isNewOrder ? productName.trim() : "") || "sản phẩm";
@@ -650,7 +639,8 @@ export default function Calculator({ feeCatalog }: Props) {
         // Shop chịu ship thì khách không trả ship.
         customerShipping: fields.customerShipping ?? (fields.shopShipping != null ? 0 : base.customerShipping),
         shopShipping: fields.shopShipping ?? base.shopShipping,
-        codFee: fields.codFee ?? (nextShipping.paymentMethod === "prepaid" ? 0 : base.codFee),
+        // GHTK miễn phí dịch vụ thu hộ COD; phần cước giao hàng được tính riêng từ API.
+        codFee: fields.codFee ?? (nextPlatform === "facebook" ? 0 : base.codFee),
         transactionRate: keptFee ? params.transactionRate : defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
@@ -693,9 +683,6 @@ export default function Calculator({ feeCatalog }: Props) {
         for (const field of ["pickProvince", "pickWard", "province", "ward", "weightGrams"] as const) {
           if (nextShipping[field] == null) missingKeys.push(field);
         }
-      }
-      if (nextPlatform === "facebook" && nextShipping.paymentMethod === "cod" && !nextShipping.codFeeKnown) {
-        missingKeys.push("codFee");
       }
       const missing = missingKeys.map((field) => orderFieldLabels[field]);
       if (feeNote.includes("khớp nhiều nhóm phí")) missing.push("nhóm phí sản phẩm");
@@ -742,6 +729,7 @@ export default function Calculator({ feeCatalog }: Props) {
           const shippingWithQuote = { ...nextShipping, shippingAmountKnown: true };
           setChatShipping(shippingWithQuote);
           notes += ` Đã lấy phí ship thật từ GHTK: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`;
+          if (nextShipping.paymentMethod === "cod") notes += " GHTK miễn phí dịch vụ thu hộ COD.";
           updateParams(nextParams);
         }
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
