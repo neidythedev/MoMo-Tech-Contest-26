@@ -39,7 +39,33 @@ type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: str
 type CsvPreviewRow = { name: string; shopeeProfit: number | null; tiktokProfit: number | null; best: string };
 
 /** Thông tin đơn hàng AI cần đọc được từ tin nhắn; thiếu ô nào thì tô đỏ ô đó. */
-type OrderField = "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity";
+type OrderField =
+  | "platform" | "category" | "productName" | "unitPrice" | "unitCost" | "quantity"
+  | "shippingPayer" | "paymentMethod" | "pickProvince" | "pickWard" | "province" | "ward" | "weightGrams" | "codFee";
+
+type ShippingConversation = {
+  shippingPayer: "shop" | "customer" | null;
+  paymentMethod: "cod" | "prepaid" | null;
+  pickProvince: string | null;
+  pickWard: string | null;
+  province: string | null;
+  ward: string | null;
+  weightGrams: number | null;
+  shippingAmountKnown: boolean;
+  codFeeKnown: boolean;
+};
+
+const emptyShippingConversation = (): ShippingConversation => ({
+  shippingPayer: null,
+  paymentMethod: null,
+  pickProvince: null,
+  pickWard: null,
+  province: null,
+  ward: null,
+  weightGrams: null,
+  shippingAmountKnown: false,
+  codFeeKnown: false,
+});
 
 const orderFieldLabels: Record<OrderField, string> = {
   platform: "sàn bán",
@@ -48,6 +74,14 @@ const orderFieldLabels: Record<OrderField, string> = {
   unitPrice: "giá bán",
   unitCost: "giá vốn",
   quantity: "số lượng",
+  shippingPayer: "ai chịu phí ship",
+  paymentMethod: "hình thức thanh toán (COD hay chuyển trước)",
+  pickProvince: "tỉnh/thành nơi gửi",
+  pickWard: "phường/xã nơi gửi",
+  province: "tỉnh/thành nơi nhận",
+  ward: "phường/xã nơi nhận",
+  weightGrams: "cân nặng kiện hàng (gram)",
+  codFee: "phí COD của đơn",
 };
 
 const categoryLabels: Record<Category, string> = {
@@ -105,11 +139,12 @@ function feeRowLabel(row: FeeCatalogRow) {
   return [row.level1, row.level2, row.level3].filter(Boolean).join(" › ");
 }
 
-/** Ô trợ lý cần hỏi khi tin nhắn không có. Số lượng không bắt buộc: không nói thì hiểu là 1. */
+/** Ô trợ lý cần hỏi khi tin nhắn không có. */
 function requiredFields(platform: Platform): OrderField[] {
-  return platform === "facebook"
-    ? ["platform", "unitPrice", "unitCost"]
-    : ["platform", "category", "productName", "unitPrice", "unitCost"];
+  const base = platform === "facebook"
+    ? ["platform", "productName", "unitPrice", "unitCost", "quantity", "shippingPayer", "paymentMethod"] as OrderField[]
+    : ["platform", "category", "productName", "unitPrice", "unitCost"] as OrderField[];
+  return base;
 }
 
 /** Cùng một món nếu cùng các từ (không phân biệt hoa thường, dấu cách). */
@@ -127,8 +162,7 @@ function shippingNote(
   if (fields.shopShipping != null) read.push(`shop chịu ship ${currency(fields.shopShipping)}`);
   if (fields.codFee != null) read.push(`phí COD ${currency(fields.codFee)}`);
   if (read.length > 0) return ` Phần ship mình đọc được: ${read.join(", ")}.`;
-  if (params.platform !== "facebook") return "";
-  return ` Tin nhắn chưa nói ai trả ship nên mình đang để ship shop chịu ${currency(params.shopShipping)} và phí COD ${currency(params.codFee)}; sửa ở mục “Phí và chi phí khác” nếu khác.`;
+  return "";
 }
 
 /** Tin nhắn gửi khách: chỉ giá, số lượng, ship; không có lãi hay giá vốn của shop. */
@@ -145,6 +179,7 @@ function NumericField({
   min = 0,
   step = 1000,
   missing = false,
+  emptyWhenMissing = false,
 }: {
   label: string;
   value: number;
@@ -155,6 +190,7 @@ function NumericField({
   step?: number;
   /** AI không tìm thấy giá trị này trong tin nhắn. */
   missing?: boolean;
+  emptyWhenMissing?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -167,7 +203,7 @@ function NumericField({
           min={min}
           step={step}
           // Trong lúc gõ giữ đúng chữ người dùng nhập (cho phép xoá trống), rời ô thì hiện lại số đã chuẩn hoá.
-          value={draft ?? value}
+          value={draft ?? (emptyWhenMissing && missing ? "" : value)}
           onChange={(event) => {
             setDraft(event.target.value);
             onChange(Number(event.target.value) || 0);
@@ -233,6 +269,7 @@ export default function Calculator({ feeCatalog }: Props) {
   /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
   const [feeChoices, setFeeChoices] = useState<FeeCatalogRow[]>([]);
   const [missingFields, setMissingFields] = useState<OrderField[]>([]);
+  const [chatShipping, setChatShipping] = useState<ShippingConversation>(emptyShippingConversation);
   const isMissing = (field: OrderField) => missingFields.includes(field);
   const [ask, setAsk] = useState("");
   const [chatImage, setChatImage] = useState<{ dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp" } | null>(null);
@@ -329,10 +366,12 @@ export default function Calculator({ feeCatalog }: Props) {
   const missingPrice =
     missingFields.includes("unitCost") ||
     missingFields.includes("unitPrice") ||
-    params.unitCost <= 0 ||
     params.unitPrice <= 0 ||
+    (!chatOrderStartedRef.current && params.unitCost <= 0) ||
     (params.platform !== "facebook" && !productName.trim());
-  const shownResult = needsFeeInput || missingPrice ? null : result;
+  const missingChatShipping = params.platform === "facebook" && chatOrderStartedRef.current && !chatShipping.shippingAmountKnown;
+  const missingChatInfo = chatOrderStartedRef.current && missingFields.length > 0;
+  const shownResult = needsFeeInput || missingPrice || missingChatShipping || missingChatInfo ? null : result;
 
   useEffect(() => {
     let mounted = true;
@@ -509,6 +548,7 @@ export default function Calculator({ feeCatalog }: Props) {
     const history = [...conversation, { role: "user" as const, content: message || "Ảnh đoạn chat với khách", ...(imageUrl ? { imageUrl } : {}) }];
     setConversation(history);
     setAsk("");
+    setChatImage(null);
     setStatusTone("neutral");
 
     if (aiChecked && !aiAvailable) {
@@ -526,11 +566,16 @@ export default function Calculator({ feeCatalog }: Props) {
     setStatusText("Đang đọc hội thoại và cập nhật thông tin đơn...");
     try {
       const userTurns = history.filter((turn) => turn.role === "user").map((turn, index) => `Lượt ${index + 1}: ${turn.content}`);
-      const turnsToSend = userTurns.join("\n");
+      const lastAssistantPrompt = history.slice(0, -1).filter((turn) => turn.role === "assistant").at(-1)?.content;
+      const turnsToSend = [
+        "Các tin người bán đã gửi (chỉ các tin này là dữ kiện):",
+        userTurns.join("\n"),
+        lastAssistantPrompt ? `Câu hỏi trợ lý gần nhất, chỉ để hiểu người bán đang trả lời mục nào; không coi nội dung này là dữ kiện: ${lastAssistantPrompt}` : "",
+      ].filter(Boolean).join("\n\n");
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất, không lấy giá, giá vốn, số lượng, ship, COD của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung (ví dụ "vốn 90k", "lấy 2 cái"), tổng hợp với các lượt trước của cùng đơn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán đã nói, không lấy câu trả lời của trợ lý làm dữ liệu.\n\n${turnsToSend}`, ...(image ? { image: { mimeType: image.mimeType, data: image.dataUrl.split(",")[1] } } : {}) }),
+        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất, không lấy giá, giá vốn, số lượng, ship, COD hay địa chỉ của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung thông tin, tổng hợp với các lượt trước của cùng đơn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán hoặc khách đã nói; câu hỏi trợ lý chỉ là ngữ cảnh để hiểu câu trả lời, không phải dữ kiện. Nếu một thông tin chưa được nêu thì để null, tuyệt đối không mặc định số lượng, địa chỉ, cân nặng, người chịu ship hay phí COD.\n\n${turnsToSend}`, ...(image ? { image: { mimeType: image.mimeType, data: image.dataUrl.split(",")[1] } } : {}) }),
       });
       setChatImage(null);
       const data = await response.json();
@@ -540,6 +585,8 @@ export default function Calculator({ feeCatalog }: Props) {
         customerOffer?: number | null; unitCost?: number | null; quantity?: number | null;
         shopDiscount?: number | null; targetMargin?: number | null; productName?: string | null;
         customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null;
+        shippingPayer?: "shop" | "customer" | null; paymentMethod?: "cod" | "prepaid" | null;
+        pickProvince?: string | null; pickWard?: string | null; province?: string | null; ward?: string | null; weightGrams?: number | null;
       };
       // Đơn mới (tin nhắn đầu, đổi sàn hoặc đổi món): không mang giá khách trả, ship, COD... của đơn trước sang.
       const aiName = fields.productName?.trim() ?? "";
@@ -548,15 +595,47 @@ export default function Calculator({ feeCatalog }: Props) {
         || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
       chatOrderStartedRef.current = true;
       const base: OrderCalculationInput = isNewOrder
-        ? { ...params, customerOffer: 0, shopDiscount: 0, quantity: 1, customerShipping: 0, shopShipping: 0, codFee: 0 }
+        ? { ...params, unitPrice: 0, unitCost: 0, customerOffer: 0, shopDiscount: 0, quantity: 1, customerShipping: 0, shopShipping: 0, codFee: 0 }
         : params;
+      const previousShipping = isNewOrder ? emptyShippingConversation() : chatShipping;
+      const nextShipping: ShippingConversation = {
+        shippingPayer: fields.shippingPayer ?? previousShipping.shippingPayer,
+        paymentMethod: fields.paymentMethod ?? previousShipping.paymentMethod,
+        pickProvince: fields.pickProvince ?? previousShipping.pickProvince,
+        pickWard: fields.pickWard ?? previousShipping.pickWard,
+        province: fields.province ?? previousShipping.province,
+        ward: fields.ward ?? previousShipping.ward,
+        weightGrams: fields.weightGrams ?? previousShipping.weightGrams,
+        shippingAmountKnown: previousShipping.shippingAmountKnown,
+        codFeeKnown: previousShipping.codFeeKnown,
+      };
+      const explicitShippingAmount =
+        (fields.customerShipping != null || fields.shopShipping != null) &&
+        (fields.shippingPayer != null || (fields.customerShipping ?? 0) > 0 || (fields.shopShipping ?? 0) > 0);
+      const addressOrWeightChanged = !isNewOrder && (
+        (fields.pickProvince != null && fields.pickProvince !== previousShipping.pickProvince) ||
+        (fields.pickWard != null && fields.pickWard !== previousShipping.pickWard) ||
+        (fields.province != null && fields.province !== previousShipping.province) ||
+        (fields.ward != null && fields.ward !== previousShipping.ward) ||
+        (fields.weightGrams != null && fields.weightGrams !== previousShipping.weightGrams) ||
+        (fields.shippingPayer != null && fields.shippingPayer !== previousShipping.shippingPayer)
+      );
+      if (explicitShippingAmount) nextShipping.shippingAmountKnown = true;
+      else if (addressOrWeightChanged || isNewOrder) nextShipping.shippingAmountKnown = false;
+      if (fields.paymentMethod === "cod" && previousShipping.paymentMethod !== "cod") {
+        nextShipping.codFeeKnown = fields.codFee != null;
+      } else if (fields.codFee != null || nextShipping.paymentMethod === "prepaid") {
+        nextShipping.codFeeKnown = true;
+      } else if (isNewOrder) {
+        nextShipping.codFeeKnown = false;
+      }
       const nextPlatform = fields.platform ?? params.platform;
       const nextCategory = fields.category ?? params.category;
-      const nextProductName = aiName || productName.trim() || "sản phẩm";
+      const nextProductName = aiName || (!isNewOrder ? productName.trim() : "") || "sản phẩm";
       // Cùng món, cùng sàn, đã khớp dòng phí: giữ nguyên dòng phí, không đặt lại về mức phổ biến.
       const keptFee = !isNewOrder && !fields.category && nextPlatform === params.platform ? selectedFee : undefined;
       const defaultFee = getDefaultFee(nextPlatform, nextCategory);
-      const nextParams: OrderCalculationInput = {
+      let nextParams: OrderCalculationInput = {
         ...base,
         platform: nextPlatform,
         category: keptFee ? params.category : nextCategory,
@@ -570,13 +649,18 @@ export default function Calculator({ feeCatalog }: Props) {
         // Shop chịu ship thì khách không trả ship.
         customerShipping: fields.customerShipping ?? (fields.shopShipping != null ? 0 : base.customerShipping),
         shopShipping: fields.shopShipping ?? base.shopShipping,
-        codFee: fields.codFee ?? base.codFee,
+        codFee: fields.codFee ?? (nextShipping.paymentMethod === "prepaid" ? 0 : base.codFee),
         transactionRate: keptFee ? params.transactionRate : defaultFee.transactionRate,
         taxRate: nextPlatform === "facebook" ? 0 : 0.015,
         orderFee: nextPlatform === "facebook" ? 0 : 3_000,
       };
+      if (fields.shippingPayer == null) {
+        if ((fields.customerShipping ?? 0) > 0 && fields.shopShipping == null) nextShipping.shippingPayer = "customer";
+        else if ((fields.shopShipping ?? 0) > 0 && fields.customerShipping == null) nextShipping.shippingPayer = "shop";
+      }
+      if (isNewOrder || nextPlatform === "facebook") setChatShipping(nextShipping);
       updateParams(nextParams);
-      setProductName(nextProductName);
+      setProductName(aiName || (!isNewOrder ? productName.trim() : ""));
       if (!keptFee) {
         setSelectedFeeId("");
         setFeeChoices([]);
@@ -588,15 +672,25 @@ export default function Calculator({ feeCatalog }: Props) {
         ? { note: ` Phí sàn theo đúng nhóm ${feeRowLabel(keptFee)} (${formatPercent(keptFee.rate)}).`, foundCategory: keptFee.category as Category, foundRate: keptFee.rate }
         : await matchFeeForProduct(nextPlatform, knownCategory, aiName || productName.trim());
       if (foundRate !== null) nextParams.platformFeeRate = foundRate;
-      const notes = feeNote + shippingNote(fields, nextParams);
+      let notes = feeNote + shippingNote(fields, nextParams);
       if (foundCategory) nextParams.category = foundCategory;
       // Đơn mới: hỏi mọi ô bắt buộc tin nhắn chưa có. Tin tiếp theo của cùng đơn: chỉ hỏi ô vẫn còn thiếu.
       const stillAsking = (field: OrderField) => isNewOrder || missingFields.includes(field);
       const missingKeys = requiredFields(nextPlatform).filter((field) => {
-        if (field === "productName") return !aiName && !productName.trim();
+        if (field === "shippingPayer") return nextPlatform === "facebook" && !nextShipping.shippingPayer;
+        if (field === "paymentMethod") return nextPlatform === "facebook" && !nextShipping.paymentMethod;
+        if (field === "productName") return !aiName && (isNewOrder || !productName.trim());
         if (field === "category") return !fields.category && !foundCategory && stillAsking(field);
-        return !fields[field] && stillAsking(field);
+        return fields[field] == null && stillAsking(field);
       });
+      if (nextPlatform === "facebook" && !nextShipping.shippingAmountKnown) {
+        for (const field of ["pickProvince", "pickWard", "province", "ward", "weightGrams"] as const) {
+          if (nextShipping[field] == null) missingKeys.push(field);
+        }
+      }
+      if (nextPlatform === "facebook" && nextShipping.paymentMethod === "cod" && !nextShipping.codFeeKnown) {
+        missingKeys.push("codFee");
+      }
       const missing = missingKeys.map((field) => orderFieldLabels[field]);
       if (feeNote.includes("khớp nhiều nhóm phí")) missing.push("nhóm phí sản phẩm");
       if (nextPlatform === "shopee" && (foundCategory ?? nextCategory) === "khac") missing.push("tỉ lệ phí sàn");
@@ -606,12 +700,41 @@ export default function Calculator({ feeCatalog }: Props) {
         const missingList = missing.join(", ");
         setConversation([...history, {
           role: "assistant",
-          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${notes} Để tính chính xác, mình còn cần: ${missingList}. Bạn có thể trả lời ngay tại đây, ví dụ “giá vốn 150 nghìn, số lượng 2”.`,
+          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${notes} Mình chưa tự điền thông tin còn thiếu. Bạn cho mình biết: ${missingList}.`,
         }]);
         setStatusText(`Còn thiếu ${missingList}.`);
         setStatusTone("neutral");
       } else {
         setMissingFields([]);
+        if (nextPlatform === "facebook" && !nextShipping.shippingAmountKnown) {
+          setStatusText("Đang lấy phí ship thật từ GHTK...");
+          const salePrice = nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice - nextParams.shopDiscount;
+          const shippingResponse = await fetch("/api/shipping/quote", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              liveOnly: true,
+              pickProvince: nextShipping.pickProvince,
+              pickWard: nextShipping.pickWard,
+              province: nextShipping.province,
+              ward: nextShipping.ward,
+              weightGrams: nextShipping.weightGrams,
+              value: Math.max(0, Math.round(salePrice * nextParams.quantity)),
+            }),
+          });
+          const shippingData = await shippingResponse.json();
+          if (!shippingResponse.ok) {
+            throw new Error(shippingData.error ?? "GHTK chưa báo được phí ship. Kiểm tra địa chỉ rồi thử lại.");
+          }
+          const quote = shippingData as { total: number; source: "ghtk" | "estimate" };
+          if (quote.source !== "ghtk") throw new Error("Chưa nhận được giá ship trực tiếp từ GHTK nên mình chưa tính lãi.");
+          nextParams.customerShipping = nextShipping.shippingPayer === "customer" ? quote.total : 0;
+          nextParams.shopShipping = nextShipping.shippingPayer === "shop" ? quote.total : 0;
+          nextShipping.shippingAmountKnown = true;
+          setChatShipping(nextShipping);
+          notes += ` Đã lấy phí ship thật từ GHTK: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`;
+          updateParams(nextParams);
+        }
         if (foundRate !== null) updateParams({ platformFeeRate: foundRate, category: foundCategory ?? nextCategory });
         try {
           const calculated = calculateOrder(nextParams);
@@ -874,8 +997,16 @@ export default function Calculator({ feeCatalog }: Props) {
                       className="ask-input"
                       value={ask}
                       onChange={(event) => setAsk(event.target.value)}
+                      onPaste={(event) => {
+                        const items = Array.from(event.clipboardData.items);
+                        const imageItem = items.find((item) => item.kind === "file" && item.type.startsWith("image/"));
+                        const imageFile = imageItem?.getAsFile() ?? Array.from(event.clipboardData.files).find((file) => file.type.startsWith("image/"));
+                        if (!imageFile) return;
+                        event.preventDefault();
+                        void handleImageUpload(imageFile);
+                      }}
                       onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendChatMessage(); } }}
-                      placeholder="Ví dụ: bán áo khoác 300k trên Shopee, vốn 150k"
+                      placeholder="Nhập tin nhắn hoặc Ctrl+V để dán ảnh"
                       aria-label="Tin nhắn gửi trợ lý"
                       maxLength={3000}
                       rows={1}
@@ -902,7 +1033,7 @@ export default function Calculator({ feeCatalog }: Props) {
                 </label>
                 <NumericField label={params.platform === "facebook" ? "Giá đang chào" : "Giá niêm yết"} value={params.unitPrice} suffix="đ" missing={isMissing("unitPrice")} onChange={(unitPrice) => updateParams({ unitPrice })} />
                 <NumericField label="Giá vốn / sản phẩm" value={params.unitCost} suffix="đ" missing={isMissing("unitCost")} onChange={(unitCost) => updateParams({ unitCost })} />
-                {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
+                {!isMarketplace && <NumericField label="Số lượng trong đơn" value={params.quantity} suffix="sp" step={1} missing={isMissing("quantity")} emptyWhenMissing={chatOrderStartedRef.current && isMissing("quantity")} onChange={(quantity) => updateParams({ quantity: Math.max(1, Math.round(quantity)) })} />}
                 {params.platform !== "facebook" && <NumericField label="Voucher shop chịu" value={params.shopDiscount} suffix="đ" onChange={(shopDiscount) => updateParams({ shopDiscount })} />}
                 {params.platform === "facebook" && <NumericField label="Giá khách trả" value={params.customerOffer} suffix="đ" onChange={(customerOffer) => updateParams({ customerOffer })} />}
               </div>
@@ -1094,6 +1225,10 @@ export default function Calculator({ feeCatalog }: Props) {
                     <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>{missingFields.length > 0 ? `Tin nhắn chưa có ${missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.` : "Nhập tên sản phẩm, giá niêm yết và giá vốn để xem kết quả."}</p></div>
                   ) : needsFeeInput ? (
                     <div className="invalid-result"><span>!</span><b>Nhập phí sàn để tính lãi</b><p>Ngành này chưa có trong bảng phí. Nhập tỉ lệ ở ô “Phí sàn của sản phẩm này” (thường 12–17%), app mới báo lãi.</p></div>
+                  ) : missingChatShipping ? (
+                    <div className="invalid-result"><span>!</span><b>Cần xác nhận thông tin giao hàng</b><p>Trợ lý sẽ hỏi địa chỉ, cân nặng, người chịu phí và thông tin thanh toán còn thiếu trước khi tính lãi.</p></div>
+                  ) : missingChatInfo ? (
+                    <div className="invalid-result"><span>!</span><b>Cần bổ sung thông tin đơn hàng</b><p>Trợ lý sẽ hỏi các dữ liệu còn thiếu trước khi tính lãi.</p></div>
                   ) : (
                     <div className="invalid-result"><span>!</span><b>Kiểm tra lại thông số</b><p>Giá giảm phải thấp hơn giá niêm yết và các mức phí cần hợp lệ.</p></div>
                   )

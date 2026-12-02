@@ -48,7 +48,7 @@ Copy-Item .env.example .env.local
 | `DATABASE_URL` | Neon Postgres: bảng phí đã duyệt, agent cập nhật phí, lưu đơn, mã QR. Sau khi có, chạy `npm run db:setup` một lần |
 | `ADMIN_TOKEN` | Mật khẩu trang `/cap-nhat-phi` |
 | `CRON_SECRET` | Lịch kiểm tra biểu phí hằng ngày trên Vercel (`vercel.json`) |
-| `GHTK_API_TOKEN`, `GHTK_CLIENT_SOURCE` | Báo giá ship thật của Giao Hàng Tiết Kiệm; thiếu thì dùng giá tạm tính |
+| `GHTK_API_TOKEN`, `GHTK_CLIENT_SOURCE` | Báo giá ship thật của Giao Hàng Tiết Kiệm. Chat Facebook cần token này để tự báo cước thật; khung ước tính thủ công vẫn có giá tạm tính khi thiếu token |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Tuỳ chọn cũ cho bảng phí theo ngành; không bắt buộc |
 
 | Lệnh | Tác dụng |
