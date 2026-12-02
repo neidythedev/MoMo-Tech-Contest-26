@@ -56,7 +56,9 @@ async function readStored(): Promise<StoredPortfolio | null> {
 
 async function loadSource(text: string, fileName: string): Promise<Source> {
   const products = parseProductCsv(text);
-  return { fileName, products, fees: await fetchPortfolioFees(products) };
+  const { fees, categories } = await fetchPortfolioFees(products);
+  products.forEach((product, index) => { product.category = categories[index]; });
+  return { fileName, products, fees };
 }
 
 function downloadText(content: string, fileName: string) {
