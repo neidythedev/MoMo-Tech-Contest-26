@@ -149,6 +149,11 @@ function sameProduct(a: string, b: string): boolean {
   return tokenize(a, true).join(" ") === tokenize(b, true).join(" ");
 }
 
+function imagePayloadFromDataUrl(dataUrl: string): { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string } | null {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl);
+  return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", data: match[2] } : null;
+}
+
 /** Nhắc phần ship: Facebook shop tự gửi hàng nên ship ảnh hưởng thẳng tới lãi. */
 function shippingNote(
   fields: { customerShipping?: number | null; shopShipping?: number | null; codFee?: number | null },
@@ -296,6 +301,8 @@ export default function Calculator({ feeCatalog }: Props) {
   const userEditedRef = useRef(false);
   /** Đã có tin nhắn đơn hàng nào trong chat chưa; tin đầu tiên luôn là một đơn mới. */
   const chatOrderStartedRef = useRef(false);
+  /** Vị trí lượt chat bắt đầu đơn hiện tại để không gửi nhầm ảnh đơn cũ. */
+  const chatOrderStartIndexRef = useRef(0);
   const [chatOrderStarted, setChatOrderStarted] = useState(false);
   /** Sàn đang chọn, để bỏ kết quả dò phí trả về muộn của sàn cũ. */
   const platformRef = useRef(params.platform);
@@ -543,6 +550,11 @@ export default function Calculator({ feeCatalog }: Props) {
     const image = chatImage;
     const imageUrl = image?.dataUrl;
     const history = [...conversation, { role: "user" as const, content: message || "Ảnh đoạn chat với khách", ...(imageUrl ? { imageUrl } : {}) }];
+    const imagePayloads = history
+      .flatMap((turn, index) => index >= chatOrderStartIndexRef.current && turn.role === "user" && turn.imageUrl
+        ? [imagePayloadFromDataUrl(turn.imageUrl)].filter((payload) => payload !== null)
+        : [])
+      .slice(-2);
     setConversation(history);
     setAsk("");
     setChatImage(null);
@@ -572,7 +584,7 @@ export default function Calculator({ feeCatalog }: Props) {
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất, không lấy giá, giá vốn, số lượng, ship, COD hay địa chỉ của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung thông tin, tổng hợp với các lượt trước của cùng đơn, ưu tiên thông tin mới nhất. Chỉ trích xuất điều người bán hoặc khách đã nói; câu hỏi trợ lý chỉ là ngữ cảnh để hiểu câu trả lời, không phải dữ kiện. Nếu một thông tin chưa được nêu thì để null, tuyệt đối không mặc định số lượng, địa chỉ, cân nặng, người chịu ship hay phí COD.\n\n${turnsToSend}`, ...(image ? { image: { mimeType: image.mimeType, data: image.dataUrl.split(",")[1] } } : {}) }),
+        body: JSON.stringify({ action: "extract", message: `Đây là hội thoại nhiều lượt với cùng một người bán. Mỗi lượt có thể bổ sung thông tin cho đơn đang nói, hoặc là một đơn MỚI. Nếu lượt mới nhất nhắc một sản phẩm khác hoặc một sàn khác với đơn ở các lượt trước, đó là đơn mới: chỉ lấy thông tin từ lượt mới nhất và ảnh thuộc đơn mới, không lấy giá, giá vốn, số lượng, ship, COD hay địa chỉ của đơn trước; sàn không nói thì để null. Nếu lượt mới nhất chỉ bổ sung thông tin hoặc nói thông tin đã có trong ảnh trước, hãy đối chiếu lại các ảnh được gửi trong lượt hiện tại và các ảnh gần nhất của đơn này. Chỉ trích xuất điều người bán hoặc khách đã nói; câu hỏi trợ lý chỉ là ngữ cảnh để hiểu câu trả lời, không phải dữ kiện. Nếu một thông tin chưa được nêu thì để null, tuyệt đối không mặc định số lượng, địa chỉ, cân nặng, người chịu ship hay phí COD.\n\n${turnsToSend}`, images: imagePayloads }),
       });
       setChatImage(null);
       const data = await response.json();
@@ -592,6 +604,7 @@ export default function Calculator({ feeCatalog }: Props) {
         || Boolean(aiName && productName.trim() && !sameProduct(aiName, productName));
       chatOrderStartedRef.current = true;
       setChatOrderStarted(true);
+      if (isNewOrder) chatOrderStartIndexRef.current = history.length - 1;
       const base: OrderCalculationInput = isNewOrder
         ? { ...params, unitPrice: 0, unitCost: 0, customerOffer: 0, shopDiscount: 0, quantity: 1, customerShipping: 0, shopShipping: 0, codFee: 0 }
         : params;
@@ -691,22 +704,22 @@ export default function Calculator({ feeCatalog }: Props) {
       if (missing.length > 0) {
         setMissingFields(missingKeys);
         const missingList = missing.join(", ");
+        const imageContext = imagePayloads.length > 0 ? "Mình đã xem lại ảnh và tin nhắn, " : "Mình đã đọc tin nhắn, ";
         setConversation([...history, {
           role: "assistant",
-          content: `Mình đã đọc các lượt chat và ghi nhận thông tin đơn.${notes} Mình chưa tự điền thông tin còn thiếu. Bạn cho mình biết: ${missingList}.`,
+          content: `${imageContext}nhưng chưa đọc rõ ${missingList}.${notes} Bạn bổ sung giúp mình nhé${imagePayloads.length > 0 ? ", hoặc gửi ảnh rõ hơn" : ""}.`,
         }]);
         setStatusText(`Còn thiếu ${missingList}.`);
         setStatusTone("neutral");
       } else {
         setMissingFields([]);
         if (nextPlatform === "facebook" && !nextShipping.shippingAmountKnown) {
-          setStatusText("Đang lấy phí ship thật từ GHTK...");
+          setStatusText("Đang tính phí ship...");
           const salePrice = nextParams.customerOffer > 0 ? nextParams.customerOffer : nextParams.unitPrice - nextParams.shopDiscount;
           const shippingResponse = await fetch("/api/shipping/quote", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              liveOnly: true,
               pickProvince: nextShipping.pickProvince,
               pickWard: nextShipping.pickWard,
               province: nextShipping.province,
@@ -717,10 +730,9 @@ export default function Calculator({ feeCatalog }: Props) {
           });
           const shippingData = await shippingResponse.json();
           if (!shippingResponse.ok) {
-            throw new Error(shippingData.error ?? "GHTK chưa báo được phí ship. Kiểm tra địa chỉ rồi thử lại.");
+            throw new Error(shippingData.error ?? "Chưa tính được phí ship. Kiểm tra địa chỉ rồi thử lại.");
           }
           const quote = shippingData as { total: number; source: "ghtk" | "estimate" };
-          if (quote.source !== "ghtk") throw new Error("Chưa nhận được giá ship trực tiếp từ GHTK nên mình chưa tính lãi.");
           nextParams = {
             ...nextParams,
             customerShipping: nextShipping.shippingPayer === "customer" ? quote.total : 0,
@@ -728,7 +740,9 @@ export default function Calculator({ feeCatalog }: Props) {
           };
           const shippingWithQuote = { ...nextShipping, shippingAmountKnown: true };
           setChatShipping(shippingWithQuote);
-          notes += ` Đã lấy phí ship thật từ GHTK: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`;
+          notes += quote.source === "ghtk"
+            ? ` Đã lấy phí ship trực tiếp từ GHTK: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`
+            : ` GHTK chưa khả dụng nên đã dùng mức tạm tính trong bảng ship: ${currency(quote.total)}; ${nextShipping.shippingPayer === "shop" ? "shop" : "khách"} chịu phí.`;
           if (nextShipping.paymentMethod === "cod") notes += " GHTK miễn phí dịch vụ thu hộ COD.";
           updateParams(nextParams);
         }
@@ -1137,6 +1151,13 @@ export default function Calculator({ feeCatalog }: Props) {
                 {params.platform === "facebook" && (
                   <ShippingEstimator
                     orderValue={(params.customerOffer > 0 ? params.customerOffer : params.unitPrice) * params.quantity}
+                    prefill={{
+                      pickProvince: chatShipping.pickProvince ?? "",
+                      pickWard: chatShipping.pickWard ?? "",
+                      province: chatShipping.province ?? "",
+                      ward: chatShipping.ward ?? "",
+                      weightGrams: chatShipping.weightGrams ?? 500,
+                    }}
                     onApply={(payer, amount) => updateParams(payer === "shop" ? { shopShipping: amount, customerShipping: 0 } : { customerShipping: amount, shopShipping: 0 })}
                   />
                 )}

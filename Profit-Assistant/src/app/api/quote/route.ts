@@ -37,7 +37,8 @@ const QuoteActionSchema = z.discriminatedUnion("action", [
     action: z.literal("extract"),
     message: z.string().trim().max(3000).default(""),
     image: z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().max(7_000_000) }).optional(),
-  }).refine((value) => value.message.length > 0 || Boolean(value.image), "Cần tin nhắn hoặc ảnh."),
+    images: z.array(z.object({ mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), data: z.string().max(7_000_000) })).max(2).optional(),
+  }).refine((value) => value.message.length > 0 || Boolean(value.image) || Boolean(value.images?.length), "Cần tin nhắn hoặc ảnh."),
   z.object({
     action: z.literal("draft"),
     params: OrderCalculationInputSchema,
@@ -119,7 +120,8 @@ export async function POST(request: Request): Promise<Response> {
           role: "user",
           parts: [
           { text: [
-          "Đọc tin nhắn của người bán hàng online tại Việt Nam và trích thông số đơn hàng.",
+          "Đọc tin nhắn và các ảnh hội thoại được cung cấp để trích thông số đơn hàng.",
+          "Nếu người bán nói thông tin đã có trong ảnh trước, hãy kiểm tra lại các ảnh đính kèm trước khi hỏi lại. Chỉ dùng ảnh thuộc đơn hiện tại; bỏ qua ảnh của sản phẩm/đơn khác.",
           "Không tự đoán. Không có dữ liệu thì trả null. Quy đổi 150k thành 150000 đồng, 1,5 triệu thành 1500000 đồng.",
           "Với Facebook, unitPrice là giá shop đang chào và customerOffer là giá khách trả; với sàn thì customerOffer là null.",
           "targetMargin là tỷ lệ thập phân: 20% trả về 0.2. Nếu không nói nền tảng thì platform là null.",
@@ -140,6 +142,7 @@ export async function POST(request: Request): Promise<Response> {
           `Tin nhắn:\n${action.message || "Đọc thông tin đơn hàng trong ảnh hội thoại này."}`,
           ].join("\n\n") },
           ...(action.image ? [{ inlineData: { mimeType: action.image.mimeType, data: action.image.data } }] : []),
+          ...(action.images ?? []).map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } })),
           ],
         }],
         config: {
