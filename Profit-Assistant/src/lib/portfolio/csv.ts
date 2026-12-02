@@ -111,7 +111,7 @@ const COLUMN_NAMES = {
 } as const;
 
 export function parseProductCategory(value: string | undefined): ProductCategory | null {
-  const key = value?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "") ?? "";
+  const key = value?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]/g, "") ?? "";
   if (!key) return null;
   if (["thoitrang", "fashion", "quanao"].includes(key)) return "thoi_trang";
   if (["vanphongpham", "office", "officesupplies", "dungcuhoctap"].includes(key)) return "van_phong_pham";

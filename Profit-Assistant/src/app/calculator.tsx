@@ -35,7 +35,6 @@ type FeeIndustryRow = {
 
 type Props = { feeCatalog: FeeCatalogRow[] };
 /** Dòng phí mẫu khi mở trang: áo khoác nữ trên Shopee. */
-const INITIAL_FEE_ID = "sp-0577";
 type ChatMessage = { role: "assistant" | "user"; content: string; imageUrl?: string; fileName?: string; csvContent?: string; csvPreview?: CsvPreviewRow[]; dashboardLink?: boolean };
 type CsvPreviewRow = { name: string; shopeeProfit: number | null; tiktokProfit: number | null; best: string };
 
@@ -68,9 +67,9 @@ const sourceLinks: Record<"shopee" | "tiktok", string> = {
 const initialParams: OrderCalculationInput = {
   platform: "shopee",
   category: "thoi_trang",
-  unitPrice: 300_000,
+  unitPrice: 0,
   customerOffer: 0,
-  unitCost: 150_000,
+  unitCost: 0,
   quantity: 1,
   shopDiscount: 0,
   platformFeeRate: 0.165,
@@ -224,13 +223,11 @@ function RateField({
 }
 
 export default function Calculator({ feeCatalog }: Props) {
-  const initialFee = feeCatalog.find((row) => row.id === INITIAL_FEE_ID);
   const [params, setParams] = useState({
     ...initialParams,
-    platformFeeRate: initialFee?.rate ?? initialParams.platformFeeRate,
   });
-  const [productName, setProductName] = useState("Áo khoác nữ");
-  const [selectedFeeId, setSelectedFeeId] = useState(initialFee?.id ?? "");
+  const [productName, setProductName] = useState("");
+  const [selectedFeeId, setSelectedFeeId] = useState("");
   /** Bảng phí đang dùng: bản đóng gói sẵn, rồi đổi sang bảng đã duyệt trong database khi tải xong. */
   const [catalog, setCatalog] = useState(feeCatalog);
   /** Các dòng phí để người bán chọn khi tên sản phẩm khớp nhiều nhóm khác mức phí. */
@@ -328,8 +325,13 @@ export default function Calculator({ feeCatalog }: Props) {
   const isMarketplace = params.platform !== "facebook";
   /** Shopee "Ngành khác" chưa có phí sàn: không báo lãi với phí 0% (lãi sẽ cao hơn thực tế). */
   const needsFeeInput = params.platform === "shopee" && params.category === "khac" && params.platformFeeRate === 0;
-  /** Trợ lý chưa đọc được giá bán/giá vốn: không báo lãi bằng số cũ còn trong ô. */
-  const missingPrice = missingFields.includes("unitCost") || missingFields.includes("unitPrice");
+  /** Chưa có dữ liệu đầu vào thì không hiện phép tính mẫu ở cột kết quả. */
+  const missingPrice =
+    missingFields.includes("unitCost") ||
+    missingFields.includes("unitPrice") ||
+    params.unitCost <= 0 ||
+    params.unitPrice <= 0 ||
+    (params.platform !== "facebook" && !productName.trim());
   const shownResult = needsFeeInput || missingPrice ? null : result;
 
   useEffect(() => {
@@ -352,11 +354,6 @@ export default function Calculator({ feeCatalog }: Props) {
         setIndustryRates(data.industryRates);
         if (data.catalog.length > 0) {
           setCatalog(data.catalog);
-          // Dòng mẫu ban đầu có thể đã được duyệt mức phí mới: cập nhật nếu người dùng chưa sửa gì.
-          const freshInitialFee = data.catalog.find((row) => row.id === INITIAL_FEE_ID);
-          if (freshInitialFee && !userEditedRef.current) {
-            setParams((current) => ({ ...current, platformFeeRate: freshInitialFee.rate }));
-          }
         }
         const dbRate = data.industryRates.find(
           (row) => row.platform === params.platform && row.category === categorySlug(params.category),
@@ -1094,7 +1091,7 @@ export default function Calculator({ feeCatalog }: Props) {
                   </>
                 ) : (
                   missingPrice ? (
-                    <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>Tin nhắn chưa có {missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.</p></div>
+                    <div className="invalid-result"><span>!</span><b>Cần thêm thông tin để tính lãi</b><p>{missingFields.length > 0 ? `Tin nhắn chưa có ${missingFields.includes("unitCost") ? "giá vốn" : "giá bán"}. Trả lời trợ lý hoặc nhập vào ô đang tô đỏ.` : "Nhập tên sản phẩm, giá niêm yết và giá vốn để xem kết quả."}</p></div>
                   ) : needsFeeInput ? (
                     <div className="invalid-result"><span>!</span><b>Nhập phí sàn để tính lãi</b><p>Ngành này chưa có trong bảng phí. Nhập tỉ lệ ở ô “Phí sàn của sản phẩm này” (thường 12–17%), app mới báo lãi.</p></div>
                   ) : (
