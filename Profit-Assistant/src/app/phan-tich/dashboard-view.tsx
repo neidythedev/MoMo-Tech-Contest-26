@@ -499,12 +499,14 @@ function MoneyFlow({ analysis, onTip, onLeave }: { analysis: PortfolioAnalysis }
   if (totals.profit > 0) pieParts.push({ ...FLOW_PARTS[FLOW_PARTS.length - 1], value: totals.profit });
   if (loss > 0) pieParts.push({ key: "loss", label: "Lỗ ròng", value: loss, color: "#cf483d" });
   const pieTotal = pieParts.reduce((sum, part) => sum + part.value, 0);
-  let angle = -Math.PI / 2;
-  const pie = pieParts.map((part) => {
-    const start = angle;
-    angle += pieTotal > 0 ? (part.value / pieTotal) * Math.PI * 2 : 0;
-    return { ...part, start, end: angle };
-  });
+  const pie = pieParts.reduce<{ parts: (ChartPart & { start: number; end: number })[]; angle: number }>(
+    (result, part) => {
+      const end = result.angle + (pieTotal > 0 ? (part.value / pieTotal) * Math.PI * 2 : 0);
+      result.parts.push({ ...part, start: result.angle, end });
+      return { parts: result.parts, angle: end };
+    },
+    { parts: [], angle: -Math.PI / 2 },
+  ).parts;
   const arc = (start: number, end: number) => {
     const radius = 86;
     if (end - start >= Math.PI * 2 - 1e-6) return `M 110 24 A ${radius} ${radius} 0 1 1 110 196 A ${radius} ${radius} 0 1 1 110 24 Z`;
