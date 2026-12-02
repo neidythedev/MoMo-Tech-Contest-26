@@ -44,18 +44,24 @@ export interface MoneyBreakdown {
   platformFee: number;
   paymentFee: number;
   fixedFee: number;
+  voucherXtra: number;
+  piShip: number;
   tax: number;
-  marketing: number;
+  advertising: number;
+  shippingAndCod: number;
   profit: number;
 }
-export const BREAKDOWN_KEYS = ["cost", "platformFee", "paymentFee", "fixedFee", "tax", "marketing", "profit"] as const;
+export const BREAKDOWN_KEYS = ["cost", "platformFee", "paymentFee", "fixedFee", "voucherXtra", "piShip", "tax", "advertising", "shippingAndCod", "profit"] as const;
 export const BREAKDOWN_LABELS: Record<keyof MoneyBreakdown, string> = {
   cost: "Giá vốn",
   platformFee: "Phí sàn theo ngành",
   paymentFee: "Phí thanh toán",
   fixedFee: "Phí cố định mỗi đơn",
+  voucherXtra: "Voucher Xtra",
+  piShip: "PiShip",
   tax: "Thuế sàn khấu trừ",
-  marketing: "Quảng cáo và ship bù",
+  advertising: "Quảng cáo / affiliate",
+  shippingAndCod: "Ship shop chịu và COD",
   profit: "Lãi ròng",
 };
 
@@ -116,7 +122,7 @@ export interface PortfolioAnalysis {
 
 const money = (value: number) => `${Math.round(value).toLocaleString("vi-VN")}đ`;
 const percent = (value: number) => `${(value * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
-const emptyBreakdown = (): MoneyBreakdown => ({ cost: 0, platformFee: 0, paymentFee: 0, fixedFee: 0, tax: 0, marketing: 0, profit: 0 });
+const emptyBreakdown = (): MoneyBreakdown => ({ cost: 0, platformFee: 0, paymentFee: 0, fixedFee: 0, voucherXtra: 0, piShip: 0, tax: 0, advertising: 0, shippingAndCod: 0, profit: 0 });
 
 function toBreakdown(calculation: OrderCalculation): MoneyBreakdown {
   const amount = (label: string) => calculation.deductions.find((line) => line.label === label)?.amount ?? 0;
@@ -124,9 +130,12 @@ function toBreakdown(calculation: OrderCalculation): MoneyBreakdown {
     cost: amount("Giá vốn"),
     platformFee: amount("Phí sàn theo ngành"),
     paymentFee: amount("Phí thanh toán"),
-    fixedFee: amount("Phí cố định theo đơn") + amount("Voucher Xtra") + amount("PiShip"),
+    fixedFee: amount("Phí cố định theo đơn"),
+    voucherXtra: amount("Voucher Xtra"),
+    piShip: amount("PiShip"),
     tax: amount("Thuế sàn khấu trừ"),
-    marketing: amount("Quảng cáo") + amount("Ship shop chịu và COD"),
+    advertising: amount("Quảng cáo"),
+    shippingAndCod: amount("Ship shop chịu và COD"),
     profit: calculation.totalProfit,
   };
 }

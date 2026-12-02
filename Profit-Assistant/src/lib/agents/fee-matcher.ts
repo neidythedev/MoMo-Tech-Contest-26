@@ -61,6 +61,10 @@ const DEFAULT_RATE_OUTSIDE_CATALOG: Record<CatalogPlatform, number | null> = {
 
 const MAX_AI_CANDIDATES = 30;
 const MAX_QUESTION_OPTIONS = 5;
+// Gemini credential/config errors are permanent for this server process. Keep using the
+// deterministic catalog fallback instead of repeating a failing call for every CSV row.
+let aiDisabled = false;
+let aiFailureLogged = false;
 
 interface ScoredRow {
   row: FeeCatalogRow;
@@ -142,12 +146,18 @@ async function safePick(
   query: string,
   candidates: readonly FeeCatalogRow[],
 ): Promise<FeeCatalogRow | null> {
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0 || aiDisabled) return null;
   try {
     const id = await pickRow({ query, candidates });
     return candidates.find((row) => row.id === id) ?? null;
   } catch (error) {
-    console.error("fee-matcher: AI call failed", error);
+    const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+    const message = error instanceof Error ? error.message : String(error);
+    if (status === 401 || status === 403) aiDisabled = true;
+    if (!aiFailureLogged) {
+      aiFailureLogged = true;
+      console.warn(`fee-matcher: AI unavailable${aiDisabled ? "; catalog fallback enabled" : ""}: ${message}`);
+    }
     return null;
   }
 }

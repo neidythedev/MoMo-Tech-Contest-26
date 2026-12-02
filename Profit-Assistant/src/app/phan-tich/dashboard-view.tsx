@@ -1,9 +1,10 @@
 "use client";
 
 import AppFrame from "../app-frame";
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
   analyzePortfolio,
+  BREAKDOWN_KEYS,
   DEFAULT_ASSUMPTIONS,
   PLATFORM_NAMES,
   PLATFORMS,
@@ -22,6 +23,7 @@ import "./dashboard.css";
 
 type Source = { fileName: string; products: ProductInput[]; fees: PlatformFees[] };
 type Tip = { x: number; y: number; title: string; lines: string[] } | null;
+type ChartPart = { key: string; label: string; value: number; color: string };
 
 const SAMPLE_URL = "/mau-bang-hang.csv";
 const money = (value: number | null | undefined) =>
@@ -29,13 +31,18 @@ const money = (value: number | null | undefined) =>
 const percent = (value: number) => `${(value * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
 const signed = (value: number) => `${value >= 0 ? "+" : "−"}${money(Math.abs(value))}`;
 
-/** Các phần của doanh thu trong biểu đồ "100.000đ đi đâu". Màu theo vai trò, khai báo trong dashboard.css. */
+/** Từng dòng phí đúng theo kết quả calculateOrder; màu khai báo trong dashboard.css. */
 const FLOW_PARTS = [
-  { key: "cost", label: "Giá vốn", pick: (b: MoneyBreakdown) => b.cost },
-  { key: "platform", label: "Phí sàn theo ngành", pick: (b: MoneyBreakdown) => b.platformFee },
-  { key: "other", label: "Phí thanh toán, phí đơn, thuế", pick: (b: MoneyBreakdown) => b.paymentFee + b.fixedFee + b.tax },
-  { key: "marketing", label: "Quảng cáo, ship bù", pick: (b: MoneyBreakdown) => b.marketing },
-  { key: "profit", label: "Lãi ròng", pick: (b: MoneyBreakdown) => b.profit },
+  { key: "cost", label: "Giá vốn", pick: (b: MoneyBreakdown) => b.cost, color: "#d59a16" },
+  { key: "platform", label: "Phí sàn theo ngành", pick: (b: MoneyBreakdown) => b.platformFee, color: "#168a61" },
+  { key: "payment", label: "Phí thanh toán", pick: (b: MoneyBreakdown) => b.paymentFee, color: "#579e86" },
+  { key: "fixed", label: "Phí cố định mỗi đơn", pick: (b: MoneyBreakdown) => b.fixedFee, color: "#687b72" },
+  { key: "voucher", label: "Voucher Xtra", pick: (b: MoneyBreakdown) => b.voucherXtra, color: "#d29017" },
+  { key: "piship", label: "PiShip", pick: (b: MoneyBreakdown) => b.piShip, color: "#e2b448" },
+  { key: "tax", label: "Thuế sàn khấu trừ", pick: (b: MoneyBreakdown) => b.tax, color: "#a46bd0" },
+  { key: "ads", label: "Quảng cáo / affiliate", pick: (b: MoneyBreakdown) => b.advertising, color: "#e87ba4" },
+  { key: "shipping", label: "Ship shop chịu và COD", pick: (b: MoneyBreakdown) => b.shippingAndCod, color: "#4786c8" },
+  { key: "profit", label: "Lãi ròng", pick: (b: MoneyBreakdown) => b.profit, color: "#008300" },
 ] as const;
 
 const TONE_ICON: Record<InsightTone, string> = { good: "✓", warning: "!", info: "i" };
@@ -202,8 +209,8 @@ export default function DashboardView() {
             </section>
 
             <section className="card dash-panel">
-              <h2>Mỗi 100.000đ doanh thu đi đâu</h2>
-              <p className="dash-sub">Bán cả lô trên một sàn. Phần còn lại sau giá vốn và phí là lãi ròng.</p>
+              <h2>Dòng tiền và cơ cấu chi phí</h2>
+              <p className="dash-sub">Ước tính từ bảng CSV, không phải lịch sử đơn đã chốt. Chọn kịch bản rồi bấm vào luồng hoặc lát cắt để xem số tiền và tỷ trọng.</p>
               <MoneyFlow analysis={analysis} onTip={showTip} onLeave={hideTip} />
             </section>
 
@@ -211,7 +218,7 @@ export default function DashboardView() {
               <div className="dash-panel-head">
                 <div>
                   <h2>Tổng lãi từng món trên hai sàn</h2>
-                  <p className="dash-sub">Mỗi dòng một món, sắp theo lãi ở sàn tốt hơn. Rê chuột để xem chi tiết.</p>
+                  <p className="dash-sub">Mỗi dòng một món, sắp theo lãi ở sàn tốt hơn. Bấm hoặc rê chuột để xem kết quả từng sàn.</p>
                 </div>
                 <Legend items={PLATFORMS.map((platform) => ({ key: platform, label: PLATFORM_NAMES[platform] }))} dot />
               </div>
@@ -348,53 +355,207 @@ function Legend({ items, dot = false }: { items: { key: string; label: string }[
 
 type TipHandlers = { onTip: (event: MouseEvent, title: string, lines: string[]) => void; onLeave: () => void };
 
+function PlotlySankey({ revenue, profit, parts, onSelect }: { revenue: number; profit: number; parts: ChartPart[]; onSelect: (key: string) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const graph = useMemo(() => {
+    const cost = parts.find((part) => part.key === "cost")?.value ?? 0;
+    const expenses = parts.filter((part) => part.key !== "cost" && part.key !== "profit" && part.value > 0);
+    const deficit = Math.max(0, -profit);
+    const inflow = deficit > 0 ? cost + expenses.reduce((sum, part) => sum + part.value, 0) : revenue;
+    const outputs = [...(cost > 0 ? [{ key: "cost", label: "Giá vốn", value: cost, color: "#d59a16" }] : []), ...expenses];
+    if (profit > 0) outputs.push({ key: "profit", label: "Lãi ròng", value: profit, color: "#168a61" });
+    const balanced = deficit > 0 || cost >= revenue
+      ? { nodes: [{ key: "source", label: deficit > 0 ? "Doanh thu + bù lỗ" : "Doanh thu", value: inflow, color: "#173f34" }, ...outputs], links: outputs.map((part, index) => ({ source: 0, target: index + 1, value: part.value, key: part.key, color: part.color })) }
+      : {
+          nodes: [
+            { key: "source", label: "Doanh thu", value: revenue, color: "#173f34" },
+            { key: "after-cost", label: "Sau giá vốn", value: revenue - cost, color: "#168a61" },
+            ...outputs,
+          ],
+          links: [
+            ...(cost > 0 ? [{ source: 0, target: 2, value: cost, key: "cost", color: "#d59a16" }] : []),
+            { source: 0, target: 1, value: revenue - cost, key: "after-cost", color: "#168a61" },
+            ...outputs.filter((part) => part.key !== "cost").map((part, index) => ({ source: 1, target: 2 + (cost > 0 ? 1 : 0) + index, value: part.value, key: part.key, color: part.color })),
+          ],
+        };
+    const leafKeys = balanced.nodes.filter((node) => node.key !== "source" && node.key !== "after-cost").map((node) => node.key);
+    const y = balanced.nodes.map((node) => {
+      if (node.key === "source") return 0.08;
+      if (node.key === "after-cost") return 0.52;
+      if (node.key === "cost") return 0;
+      const index = leafKeys.indexOf(node.key);
+      return Math.min(0.9, 0.54 + (index / Math.max(1, leafKeys.length - 1)) * 0.36);
+    });
+    return { ...balanced, y, deficit };
+  }, [revenue, profit, parts]);
+
+  useEffect(() => {
+    const target = host.current;
+    if (!target) return;
+    let cancelled = false;
+    let plot: import("plotly.js-dist-min").PlotlyHTMLElement | undefined;
+    setChartError(null);
+    void import("plotly.js-dist-min").then(async (module) => {
+      if (cancelled) return;
+      const Plotly = module.default;
+      const nodeKeys = graph.nodes.map((node) => node.key);
+      const trace: import("plotly.js-dist-min").Data = {
+        type: "sankey",
+        orientation: "h",
+        arrangement: "snap",
+        valueformat: ",.0f",
+        valuesuffix: " đ",
+        node: {
+          pad: 18,
+          thickness: 36,
+          line: { color: "rgba(31, 58, 49, .28)", width: 1 },
+          label: graph.nodes.map((node) => `${node.label}<br>${money(node.value)}`),
+          color: graph.nodes.map((node) => node.color),
+          y: graph.y,
+          customdata: nodeKeys,
+          sort: "input",
+          hovertemplate: "%{label}<br>%{value:,.0f} đ<extra></extra>",
+        },
+        link: {
+          source: graph.links.map((link) => link.source),
+          target: graph.links.map((link) => link.target),
+          value: graph.links.map((link) => link.value),
+          label: graph.links.map((link) => link.key),
+          customdata: graph.links.map((link) => link.key),
+          sort: "input",
+          color: graph.links.map((link) => {
+            const hex = link.color.replace("#", "");
+            const red = Number.parseInt(hex.slice(0, 2), 16);
+            const green = Number.parseInt(hex.slice(2, 4), 16);
+            const blue = Number.parseInt(hex.slice(4, 6), 16);
+            return `rgba(${red}, ${green}, ${blue}, .4)`;
+          }),
+          hovertemplate: "%{label}<br>%{value:,.0f} đ<extra></extra>",
+        },
+      };
+      const layout: Partial<import("plotly.js-dist-min").Layout> = {
+        autosize: true,
+        height: 560,
+        margin: { l: 20, r: 175, t: 78, b: 24 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { family: "inherit", size: 12, color: "#29463b" },
+      };
+      const config: Partial<import("plotly.js-dist-min").Config> = { responsive: true, displayModeBar: false, scrollZoom: false };
+      await Plotly.newPlot(target, [trace], layout, config);
+      // React Strict Mode can cancel the first effect while Plotly is still drawing.
+      // Do not purge here: a newer effect may already be rendering into the same host.
+      if (cancelled) return;
+      const graphDiv = target as unknown as import("plotly.js-dist-min").PlotlyHTMLElement;
+      if (typeof graphDiv.on === "function") {
+        plot = graphDiv;
+        graphDiv.on("plotly_click", (event) => {
+          const value = event.points[0]?.customdata;
+          const key = typeof value === "string" ? value : null;
+          if (key && key !== "source" && key !== "after-cost") onSelect(key);
+        });
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        console.error("dashboard: Plotly Sankey render failed", error);
+        setChartError("Không thể hiển thị biểu đồ. Hãy tải lại trang.");
+      }
+    });
+    return () => { cancelled = true; if (plot) import("plotly.js-dist-min").then((module) => module.default.purge(target)); };
+  }, [graph, onSelect]);
+
+  return <div className="dash-plotly-frame"><div ref={host} className="dash-plotly-sankey" aria-label="Sankey doanh thu và chi phí" />{chartError && <p className="dash-chart-error" role="alert">{chartError}</p>}</div>;
+}
+
 function MoneyFlow({ analysis, onTip, onLeave }: { analysis: PortfolioAnalysis } & TipHandlers) {
-  const rows = PLATFORMS.map((platform) => {
-    const totals = analysis.totals[platform];
-    const per100k = (amount: number) => (totals.revenue > 0 ? (amount / totals.revenue) * 100_000 : 0);
-    const parts = FLOW_PARTS.map((part) => ({ ...part, value: per100k(part.pick(totals.breakdown)) }));
-    return { platform, parts, profit: per100k(totals.breakdown.profit) };
+  type ChartMode = CatalogPlatform | "bestMix";
+  const [platform, setPlatform] = useState<ChartMode>("bestMix");
+  const [selectedKey, setSelectedKey] = useState<string>("profit");
+  const mixBreakdown = useMemo(() => analysis.products.reduce<MoneyBreakdown>((sum, product) => {
+    if (!product.best) return sum;
+    const result = product.results[product.best];
+    if (!result) return sum;
+    for (const key of BREAKDOWN_KEYS) sum[key] += result.unit[key] * product.input.quantity;
+    return sum;
+  }, { cost: 0, platformFee: 0, paymentFee: 0, fixedFee: 0, voucherXtra: 0, piShip: 0, tax: 0, advertising: 0, shippingAndCod: 0, profit: 0 }), [analysis.products]);
+  const totals = useMemo(() => platform === "bestMix"
+    ? { revenue: analysis.bestMix.revenue, profit: analysis.bestMix.profit, breakdown: mixBreakdown }
+    : analysis.totals[platform], [analysis, mixBreakdown, platform]);
+  const platformLabel = platform === "bestMix" ? "Chọn sàn tối ưu từng món" : PLATFORM_NAMES[platform];
+  type ChartPart = { key: string; label: string; value: number; color: string };
+  const parts: ChartPart[] = useMemo(() => FLOW_PARTS.map((part) => ({ key: part.key, label: part.label, value: part.pick(totals.breakdown), color: part.color })), [totals.breakdown]);
+  const loss = Math.max(0, -totals.profit);
+  const selected: ChartPart = selectedKey === "loss" && loss > 0
+    ? { key: "loss", label: "Lỗ ròng", value: loss, color: "#cf483d" }
+    : parts.find((part) => part.key === selectedKey) ?? parts[parts.length - 1]!;
+  const selectedShare = totals.revenue > 0 ? selected.value / totals.revenue : 0;
+  const select = useCallback((key: string) => setSelectedKey(key), []);
+  const handleKey = (event: KeyboardEvent<SVGElement>, key: string) => {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(key); }
+  };
+  const pieParts: ChartPart[] = parts.filter((part) => part.key !== "profit" && part.value > 0);
+  const expenseTotal = pieParts.reduce((sum, part) => sum + part.value, 0);
+  if (totals.profit > 0) pieParts.push({ ...FLOW_PARTS[FLOW_PARTS.length - 1], value: totals.profit });
+  if (loss > 0) pieParts.push({ key: "loss", label: "Lỗ ròng", value: loss, color: "#cf483d" });
+  const pieTotal = pieParts.reduce((sum, part) => sum + part.value, 0);
+  let angle = -Math.PI / 2;
+  const pie = pieParts.map((part) => {
+    const start = angle;
+    angle += pieTotal > 0 ? (part.value / pieTotal) * Math.PI * 2 : 0;
+    return { ...part, start, end: angle };
   });
-  // Lỗ thì chi phí vượt 100.000đ: kéo dài thang để thanh vẫn đúng tỉ lệ.
-  const scale = Math.max(100_000, ...rows.map((row) => row.parts.filter((part) => part.key !== "profit").reduce((sum, part) => sum + part.value, 0)));
+  const arc = (start: number, end: number) => {
+    const radius = 86;
+    if (end - start >= Math.PI * 2 - 1e-6) return `M 110 24 A ${radius} ${radius} 0 1 1 110 196 A ${radius} ${radius} 0 1 1 110 24 Z`;
+    const point = (a: number) => [110 + radius * Math.cos(a), 110 + radius * Math.sin(a)];
+    const [x1, y1] = point(start); const [x2, y2] = point(end);
+    const large = end - start > Math.PI ? 1 : 0;
+    return `M 110 110 L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`;
+  };
   return (
     <div className="dash-flow">
-      <Legend items={FLOW_PARTS.map((part) => ({ key: part.key, label: part.label }))} />
-      {rows.map((row) => (
-        <div key={row.platform} className="dash-flow-row">
-          <div className="dash-flow-label">
-            <b>{PLATFORM_NAMES[row.platform]}</b>
-            <span className={row.profit >= 0 ? "dash-kpi-good" : "dash-kpi-bad"}>
-              {row.profit >= 0 ? `Lãi ${money(row.profit)}` : `Lỗ ${money(-row.profit)}`}
-            </span>
-          </div>
-          <div className="dash-flow-bar" role="img" aria-label={`${PLATFORM_NAMES[row.platform]}: ${row.parts.map((part) => `${part.label} ${money(part.value)}`).join(", ")}`}>
-            {row.parts
-              .filter((part) => part.value > 0)
-              .map((part) => (
-                <span
-                  key={part.key}
-                  className={`dash-seg dash-color-${part.key}`}
-                  style={{ width: `${(part.value / scale) * 100}%` }}
-                  onMouseMove={(event) => onTip(event, `${PLATFORM_NAMES[row.platform]} · ${part.label}`, [`${money(part.value)} trên mỗi 100.000đ doanh thu`])}
-                  onMouseLeave={onLeave}
-                >
-                  {part.value / scale > 0.11 && <em>{Math.round(part.value / 1000)}k</em>}
-                </span>
-              ))}
-          </div>
-          <p className="dash-flow-detail">
-            {row.parts.filter((part) => part.key !== "profit").map((part) => `${part.label} ${money(part.value)}`).join(" · ")}
-          </p>
+      <div className="dash-chart-tabs" role="tablist" aria-label="Chọn kịch bản để xem biểu đồ">
+        {(["bestMix", ...PLATFORMS] as ChartMode[]).map((item) => <button key={item} type="button" role="tab" aria-selected={platform === item} className={platform === item ? "is-active" : ""} onClick={() => { setPlatform(item); setSelectedKey("profit"); }}>{item === "bestMix" ? "Tối ưu từng món" : PLATFORM_NAMES[item]}</button>)}
+      </div>
+      <div className="dash-chart-grid">
+        <div className="dash-sankey-wrap">
+          <div className="dash-chart-units">ĐƠN VỊ: VNĐ (ĐỒNG) <span>{platformLabel}</span></div>
+          <PlotlySankey revenue={totals.revenue} profit={totals.profit} parts={parts} onSelect={select} />
+          {loss > 0 && <p className="dash-chart-note">Tổng tiền vào đã gồm phần bù lỗ {money(loss)} để cân bằng với các khoản chi trong biểu đồ.</p>}
         </div>
-      ))}
+        <div className="dash-donut-panel">
+          <h3>Cơ cấu dòng tiền</h3>
+          <p className="dash-sub">Bấm vào một lát để ghim số liệu.</p>
+          <div className="dash-donut-layout">
+            <svg viewBox="0 0 220 220" className="dash-donut" role="group" aria-label="Biểu đồ tròn cơ cấu doanh thu">
+              {pie.map((part) => <path key={part.key} d={arc(part.start, part.end)} fill={part.color} stroke="#fff" strokeWidth="2" role="button" tabIndex={0} aria-label={`${part.label} ${money(part.value)}`} aria-pressed={selectedKey === part.key} onClick={() => select(part.key)} onKeyDown={(event) => handleKey(event, part.key)} onMouseMove={(event) => onTip(event, part.label, [`${money(part.value)} · ${percent(totals.revenue ? part.value / totals.revenue : 0)} doanh thu`])} onMouseLeave={onLeave} className="dash-pie-slice" />)}
+              <circle cx="110" cy="110" r="53" fill="white" pointerEvents="none" />
+              <text x="110" y="105" textAnchor="middle" className="dash-donut-center-label">{selected.label}</text>
+              <text x="110" y="127" textAnchor="middle" className="dash-donut-center-value">{money(selected.value)}</text>
+            </svg>
+            <ul className="dash-chart-legend">
+              {pie.map((part) => <li key={part.key}><button type="button" className={selectedKey === part.key ? "is-active" : ""} onClick={() => select(part.key)}><i style={{ backgroundColor: part.color }} /> <span>{part.label}</span><b>{money(part.value)}</b></button></li>)}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div className="dash-selection" aria-live="polite">
+        <span className="dash-selection-mark" style={{ backgroundColor: selected.color }} />
+        <div><small>ĐANG CHỌN · {platformLabel}</small><b>{selected.label}</b></div>
+        <strong>{money(selected.value)}</strong>
+        <span>{percent(selectedShare)} doanh thu</span>
+      </div>
+      <p className="dash-flow-detail">Tổng chi phí gồm {money(expenseTotal)}; doanh thu {money(totals.revenue)}; {totals.profit >= 0 ? `lãi ròng ${money(totals.profit)}` : `lỗ ròng ${money(-totals.profit)}`}.</p>
     </div>
   );
 }
 
 function ProductChart({ analysis, onTip, onLeave }: { analysis: PortfolioAnalysis } & TipHandlers) {
+  const [selectedName, setSelectedName] = useState<string | null>(null);
   const bestTotal = (product: ProductResult) => (product.best ? product.results[product.best]!.totalProfit : -Infinity);
   const products = [...analysis.products].filter((product) => product.best).sort((a, b) => bestTotal(b) - bestTotal(a));
+  const selectedProduct = products.find((product) => product.input.name === selectedName) ?? null;
   const values = products.flatMap((product) => PLATFORMS.map((platform) => product.results[platform]?.totalProfit ?? 0));
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
@@ -418,8 +579,12 @@ function ProductChart({ analysis, onTip, onLeave }: { analysis: PortfolioAnalysi
         return (
           <div
             key={product.input.name}
-            className="dash-db-row"
+            className={`dash-db-row dash-db-button${selectedName === product.input.name ? " is-active" : ""}`}
+            role="button"
             tabIndex={0}
+            aria-pressed={selectedName === product.input.name}
+            onClick={() => setSelectedName(product.input.name)}
+            onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedName(product.input.name); } }}
             onMouseMove={(event) => onTip(event, `${product.input.name} · ${product.input.quantity} món`, lines)}
             onMouseLeave={onLeave}
             aria-label={`${product.input.name}. ${lines.join(". ")}`}
@@ -445,6 +610,7 @@ function ProductChart({ analysis, onTip, onLeave }: { analysis: PortfolioAnalysi
           </div>
         );
       })}
+      {selectedProduct && <div className="dash-product-selection" aria-live="polite"><b>{selectedProduct.input.name}</b><span>{selectedProduct.input.quantity.toLocaleString("vi-VN")} món · giá vốn {money(selectedProduct.input.cost)} / món · giá bán {PLATFORMS.map((platform) => `${PLATFORM_NAMES[platform]} ${money(selectedProduct.results[platform]?.price)}`).join(" · ")}</span><strong>{PLATFORMS.map((platform) => `${PLATFORM_NAMES[platform]} ${money(selectedProduct.results[platform]?.totalProfit)} tổng lãi`).join(" · ")}</strong></div>}
     </div>
   );
 }
