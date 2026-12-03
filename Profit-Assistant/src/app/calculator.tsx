@@ -728,7 +728,7 @@ export default function Calculator({ feeCatalog }: Props) {
       let notes = feeNote + shippingNote(fields);
       // A follow-up may only say "I want 18,000 net profit"; keep the per-item basis
       // from an earlier user message in this same order instead of sending it to Gemini.
-      const desiredUnitProfit = desiredUnitProfitFromMessage(orderUserText);
+      const desiredUnitProfit = desiredUnitProfitFromMessage(message) ?? desiredUnitProfitFromMessage(orderUserText);
       if (desiredUnitProfit == null && customerOfferTotal != null && offerQuantity != null && offerQuantity > 0) {
         notes += ` Giá sỉ ${currency(customerOfferTotal)} cho cả ${offerQuantity} sản phẩm, tương đương ${currency(offerPerUnit ?? 0)}/sản phẩm.`;
       }
