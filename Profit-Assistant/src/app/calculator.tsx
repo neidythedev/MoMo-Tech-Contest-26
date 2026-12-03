@@ -123,8 +123,12 @@ const currency = (amount: number | null | undefined) =>
     : `${Math.round(amount).toLocaleString("vi-VN")}đ`;
 
 function desiredUnitProfitFromMessage(message: string): number | null {
-  const amountMatch = /(?:lãi|lời|lợi nhuận)(?:\s*ròng)?(?:\s*mục tiêu)?\s*(?:là|đạt|khoảng)?\s*([\d][\d.,]*)\s*(k|nghìn|ngàn|triệu)?/iu.exec(message);
-  if (!amountMatch || !/(?:mỗi|một)\s*(?:đôi|sản phẩm|sp|cái|chiếc)|\/\s*(?:đôi|sp|sản phẩm)/iu.test(message)) return null;
+  const unit = "(?:(?:mỗi|một)\\s*(?:đôi|sản phẩm|sp|cái|chiếc)|/\\s*(?:đôi|sp|sản phẩm))";
+  const amountMatch = new RegExp(
+    `(?:lãi|lời|lợi nhuận)(?:\\s*ròng)?(?:\\s*mục tiêu)?\\s*(?:${unit}\\s*)?(?:là|đạt|khoảng)?\\s*([\\d][\\d.,]*)\\s*(k|nghìn|ngàn|triệu)?(?:\\s*${unit})?`,
+    "iu",
+  ).exec(message);
+  if (!amountMatch || !new RegExp(unit, "iu").test(amountMatch[0])) return null;
   const amount = amountMatch[2]
     ? Number(amountMatch[1].replace(",", ".")) * (amountMatch[2].toLowerCase() === "triệu" ? 1_000_000 : 1_000)
     : Number(amountMatch[1].replace(/[.,]/g, ""));
